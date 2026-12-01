@@ -281,6 +281,9 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
                         {card.staffName ? ` · ${card.staffName}` : ""} · {a.source === "panel" ? "elle eklendi" : a.channel === "instagram" ? "Instagram'dan alındı" : "WhatsApp'tan alındı"}
                         {a.reminderSentAt ? " · 🔔 hatırlatıldı" : ""}
                       </p>
+                      {a.quotedPrice && a.paidAmount === undefined && (
+                        <p className="text-xs text-muted">Söylenen fiyat: {a.quotedPrice}</p>
+                      )}
                     </div>
                     <form action={cancelAppointmentAction}>
                       <input type="hidden" name="businessId" value={business.id} />

@@ -9,7 +9,7 @@ import { InMemoryStore, type NewAppointment } from "@/lib/store";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { CreateMessage } from "@/lib/agent/run";
 import { CONSENT_NO, CONSENT_QUESTION, CONSENT_YES, handleInboundMessage } from "@/lib/inbound";
-import { buildPilotReport } from "@/lib/report";
+import { buildPilotReport, effectivePrice, minimumPrice } from "@/lib/report";
 import { quotedPriceFor } from "@/lib/agent/tools";
 
 const withReview: Business = { ...barber, googleReviewUrl: "https://g.page/r/ornek/review" };
@@ -274,5 +274,15 @@ describe("ön fiyat ve alınan ücret", () => {
 
     await store.setAppointmentPaid(barber.id, a!.id, undefined);
     expect((await store.getAppointment(a!.id))?.paidAmount).toBeUndefined();
+  });
+});
+
+describe("ciroda söylenen fiyat", () => {
+  it("kampanyada indirimli tutarı, fotoğraf ön fiyatında aralığın altını alır", () => {
+    expect(minimumPrice(effectivePrice("400 TL yerine kampanyayla %20 indirimli: 320 TL"))).toBe(320);
+    expect(minimumPrice(effectivePrice("Fotoğrafa ön fiyat · Saç boyası 2: 12.000–15.000 TL"))).toBe(12000);
+    expect(minimumPrice(effectivePrice("Fotoğrafa ön fiyat · Saç boyası: 12.000 TL yerine kampanyayla %20 indirimli: 9.600 TL"))).toBe(9600);
+    expect(minimumPrice(effectivePrice("1.500 TL"))).toBe(1500);
+    expect(effectivePrice(undefined)).toBeUndefined();
   });
 });

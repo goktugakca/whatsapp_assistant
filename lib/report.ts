@@ -40,6 +40,14 @@ export function isOpenAt(business: Business, at: string): boolean {
   );
 }
 
+// Söylenen fiyat metninde müşterinin ödeyeceği kısım: kampanyada indirimli tutar, fotoğraf ön
+// fiyatında hizmet adından sonrası ("Fotoğrafa ön fiyat · Saç boyası: 12.000–15.000 TL").
+export function effectivePrice(quoted: string | undefined): string | undefined {
+  if (!quoted) return undefined;
+  const discounted = quoted.split("indirimli:").at(-1)!;
+  return discounted.includes(":") ? discounted.split(":").at(-1) : discounted;
+}
+
 // "900–1.200 TL" -> 900, "450 TL" -> 450, "Muayene sonrası belirlenir" -> undefined.
 export function minimumPrice(priceInfo: string | undefined): number | undefined {
   const match = priceInfo?.match(/\d[\d.]*/);
@@ -106,8 +114,9 @@ export function buildPilotReport(input: {
   let amount = 0;
   let priced = 0;
   for (const a of byAssistant) {
-    // Salonda alınan ücret girildiyse o; yoksa listedeki en düşük fiyat.
-    const price = a.paidAmount ?? minimumPrice(listPriceFor(business, a.serviceId, a.staffId));
+    // Salonda alınan ücret girildiyse o; yoksa müşteriye söylenen (ön) fiyat; o da yoksa liste fiyatı.
+    const price =
+      a.paidAmount ?? minimumPrice(effectivePrice(a.quotedPrice)) ?? minimumPrice(listPriceFor(business, a.serviceId, a.staffId));
     if (price !== undefined) {
       amount += price;
       priced++;
