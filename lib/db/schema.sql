@@ -46,20 +46,28 @@ alter table appointments add column if not exists cancelled_at timestamptz;
 alter table appointments add column if not exists reminder_sent_at timestamptz;
 -- Randevunun alındığı kanal (whatsapp/instagram/demo); panelden eklenenlerde boş.
 alter table appointments add column if not exists channel text;
+-- Randevunun ertesi günü gönderilen Google yorum isteği ve personelin gönderdiği gecikme mesajı.
+alter table appointments add column if not exists review_sent_at timestamptz;
+alter table appointments add column if not exists late_notice_at timestamptz;
+-- Müşteriye söylenen fiyat (liste veya fotoğraftan ön fiyat) ve salonda alınan ücret (TL).
+alter table appointments add column if not exists quoted_price text;
+alter table appointments add column if not exists paid_amount integer;
+-- Ticari ileti onayı (ilk mesajda sorulur): pending / yes / no.
+alter table conversations add column if not exists marketing_consent text;
+alter table conversations add column if not exists marketing_consent_at timestamptz;
+-- Yanıtsız kalan konuşmaya gönderilen otomatik takip mesajı.
+alter table conversations add column if not exists follow_up_at timestamptz;
 
--- Aynı işletmede aynı kaynağa zaman aralığı çakışan iki aktif randevu olamaz. İptal edilen
--- randevu saati boşaltır. (Eski, iptali hesaba katmayan kısıt kaldırılır.)
+-- Süre şablonları: uzmanın dolu dilimleri (boya beklerken araya randevu alınabilir), seçilen
+-- profil ve ek hizmetler.
+alter table appointments add column if not exists busy jsonb;
+alter table appointments add column if not exists profile integer;
+alter table appointments add column if not exists extra_service_ids text[];
+
+-- Çakışma artık tüm aralık yerine uzmanın dolu dilimlerine ve salon kapasitesine göre,
+-- işletme kilidi altında uygulamada denetlenir (lib/schedule.ts). Eski aralık kısıtları kalkar.
 alter table appointments drop constraint if exists appointments_no_overlap;
-do $$
-begin
-  if not exists (select 1 from pg_constraint where conname = 'appointments_no_overlap_active') then
-    alter table appointments add constraint appointments_no_overlap_active exclude using gist (
-      business_id with =,
-      resource with =,
-      tstzrange(start_at, end_at) with &&
-    ) where (cancelled_at is null);
-  end if;
-end $$;
+alter table appointments drop constraint if exists appointments_no_overlap_active;
 
 create index if not exists appointments_business_start_idx on appointments (business_id, start_at);
 

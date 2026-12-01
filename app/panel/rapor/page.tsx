@@ -108,7 +108,7 @@ export default async function ReportPage(props: PageProps<"/panel/rapor">) {
         />
       </section>
 
-      <section className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <section className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Metric label="Asistanın aldığı randevu" value={r.appointments.byAssistant} highlight />
         <Metric
           label="Kapalıyken alınan randevu"
@@ -118,7 +118,12 @@ export default async function ReportPage(props: PageProps<"/panel/rapor">) {
         <Metric
           label="Randevuların tahmini cirosu"
           value={r.estimatedValue.priced > 0 ? `${tl.format(r.estimatedValue.amount)} TL` : "–"}
-          note="en düşük fiyattan hesaplandı"
+          note="alınan ücret, yoksa en düşük fiyat"
+        />
+        <Metric
+          label="Alınan ücret"
+          value={r.collected.count > 0 ? `${tl.format(r.collected.amount)} TL` : "–"}
+          note={`${r.collected.count} randevuda girildi`}
         />
         <Metric label="Hatırlatma gönderilen" value={r.remindersSent} />
       </section>

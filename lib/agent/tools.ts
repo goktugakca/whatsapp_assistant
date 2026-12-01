@@ -1,7 +1,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { freeSlots, SINGLE_RESOURCE, type Slot } from "../availability";
-import { photoQuotePolicy, priceFor, type Business } from "../business";
+import { freeSlots, planFor, SINGLE_RESOURCE, type Slot } from "../availability";
+import { busyIntervals, pickProfile, totalMinutes } from "../schedule";
+import { photoQuotePolicy, priceFor, withCampaign, type Business } from "../business";
 import { containsProfanity } from "../profanity";
 import { formatRange, loadExampleImages, MIN_EXAMPLES, pickExamples, quoteFromExamples, type ParseQuote } from "../photo-quote";
 import type { Conversation, Lead, Store } from "../store";
@@ -28,8 +29,19 @@ export function buildTools(business: Business): Anthropic.Beta.Messages.BetaTool
           date: { type: "string", description: "İşletmenin yerel saatine göre gün, YYYY-MM-DD" },
           service_id: { type: "string", enum: serviceIds },
           staff_id: { type: "string", enum: staffIds, description: staffDescription },
+          profile: {
+            type: "integer",
+            description:
+              "Süre profili (hizmet listesinde 'profil 0, profil 1…' olarak yazar; 0 en kısa). Kısa profili ancak basit model, uygun saç ve bilinen işlem geçmişi destekliyorsa seç; emin değilsen en büyük numarayı (en uzun) ver. Tek profilli hizmette 0.",
+          },
+          extra_service_ids: {
+            type: "array",
+            items: { type: "string", enum: serviceIds },
+            description:
+              "Ana işlemin sonuna eklenecek, plana dahil olmayan ek hizmetler (ör. boya sonrası model fönü veya kesim). İşlemin temel kurutması zaten dahildir; ek istek yoksa boş liste.",
+          },
         },
-        required: ["date", "service_id", "staff_id"],
+        required: ["date", "service_id", "staff_id", "profile", "extra_service_ids"],
         additionalProperties: false,
       },
     },
@@ -45,8 +57,19 @@ export function buildTools(business: Business): Anthropic.Beta.Messages.BetaTool
           service_id: { type: "string", enum: serviceIds },
           staff_id: { type: "string", enum: staffIds, description: staffDescription },
           start: { type: "string", description: "check_availability'den dönen ISO saat" },
+          profile: {
+            type: "integer",
+            description:
+              "Süre profili (hizmet listesinde 'profil 0, profil 1…' olarak yazar; 0 en kısa). Kısa profili ancak basit model, uygun saç ve bilinen işlem geçmişi destekliyorsa seç; emin değilsen en büyük numarayı (en uzun) ver. Tek profilli hizmette 0.",
+          },
+          extra_service_ids: {
+            type: "array",
+            items: { type: "string", enum: serviceIds },
+            description:
+              "Ana işlemin sonuna eklenecek, plana dahil olmayan ek hizmetler (ör. boya sonrası model fönü veya kesim). İşlemin temel kurutması zaten dahildir; ek istek yoksa boş liste.",
+          },
         },
-        required: ["customer_name", "service_id", "staff_id", "start"],
+        required: ["customer_name", "service_id", "staff_id", "start", "profile", "extra_service_ids"],
         additionalProperties: false,
       },
     },
@@ -168,12 +191,17 @@ export function buildTools(business: Business): Anthropic.Beta.Messages.BetaTool
   return tools;
 }
 
-const checkAvailabilityInput = z.object({ date: z.string(), service_id: z.string(), staff_id: z.string() });
+const planInput = {
+  profile: z.number().int().optional(),
+  extra_service_ids: z.array(z.string()).optional(),
+};
+const checkAvailabilityInput = z.object({ date: z.string(), service_id: z.string(), staff_id: z.string(), ...planInput });
 const bookAppointmentInput = z.object({
   customer_name: z.string().min(1),
   service_id: z.string(),
   staff_id: z.string(),
   start: z.string(),
+  ...planInput,
 });
 const saveLeadInput = z.object({
   name: z.string(),
@@ -237,9 +265,34 @@ export function calendarIdFor(businessId: string, channel: Conversation["channel
   return channel === "demo" ? `${businessId}#demo` : businessId;
 }
 
+// Randevuya yazılan fiyat: son 14 günde fotoğrafa ön fiyat verildiyse o, yoksa listedeki fiyat.
+export function quotedPriceFor(
+  business: Business,
+  conversation: Conversation,
+  serviceId: string,
+  staffId: string | undefined,
+  now?: Date,
+  extraServiceIds: string[] = [],
+): string | undefined {
+  const lead = conversation.lead;
+  const t = (now ?? new Date()).getTime();
+  const main =
+    lead?.quote && lead.quoteAt && t - Date.parse(lead.quoteAt) < 14 * 86_400_000
+      ? `Fotoğrafa ön fiyat · ${lead.quote}`
+      : priceFor(business, serviceId, staffId, now);
+  const extras = extraServiceIds
+    .map((id) => {
+      const s = business.services.find((x) => x.id === id);
+      const price = s && priceFor(business, id, staffId, now);
+      return s && price ? `${s.name}: ${price}` : undefined;
+    })
+    .filter(Boolean);
+  return [main, ...extras].filter(Boolean).join(" + ") || undefined;
+}
+
 export async function executeTool(name: string, rawInput: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   const input = decodeUnicodeEscapes(rawInput);
-  const { business, conversation, store } = ctx;
+  const { business, conversation, store, now } = ctx;
   const calendarId = calendarIdFor(business.id, conversation.channel);
   const staffName = (id: string) => business.staff.find((s) => s.id === id)?.name;
 
@@ -248,17 +301,19 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
       const args = checkAvailabilityInput.parse(input);
       const service = business.services.find((s) => s.id === args.service_id);
       if (!service) return { content: "Bilinmeyen hizmet.", isError: true };
-      const slots = await slotsFor(ctx, args.date, service.id, args.staff_id);
+      const plan = { profile: args.profile, extras: validExtras(business, service.id, args.extra_service_ids) };
+      const slots = await slotsFor(ctx, args.date, service.id, args.staff_id, undefined, plan);
       if (slots.length === 0) return { content: `${args.date} için boş saat yok. Başka bir gün dene.` };
       return {
         content: JSON.stringify({
           date: args.date,
           service: service.name,
+          minutes: totalMinutes(planFor(business, service.id, plan.profile, plan.extras)),
           slots: slots.map((s) =>
             business.staff.length > 0
               ? {
                   start: s.start,
-                  staff: s.staffIds.map((id) => ({ id, name: staffName(id), price: priceFor(business, service.id, id) })),
+                  staff: s.staffIds.map((id) => ({ id, name: staffName(id), price: priceFor(business, service.id, id, now) })),
                 }
               : { start: s.start },
           ),
@@ -276,11 +331,11 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
       }
       const service = business.services.find((s) => s.id === args.service_id);
       if (!service) return { content: "Bilinmeyen hizmet.", isError: true };
-      const slot = (await slotsFor(ctx, args.start.slice(0, 10), service.id, args.staff_id)).find(
-        (s) => s.start === args.start,
-      );
+      const plan = { profile: args.profile, extras: validExtras(business, service.id, args.extra_service_ids) };
+      const daySlots = await slotsFor(ctx, args.start.slice(0, 10), service.id, args.staff_id, undefined, plan);
+      const slot = daySlots.find((s) => s.start === args.start);
       if (!slot) {
-        const alternatives = (await slotsFor(ctx, args.start.slice(0, 10), service.id, args.staff_id)).slice(0, 6).map((s) => s.start);
+        const alternatives = daySlots.slice(0, 6).map((s) => s.start);
         return {
           content:
             alternatives.length > 0
@@ -291,7 +346,10 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
       }
       // Müsait çalışanları sırayla dene: kontrol ile kayıt arasında başka bir müşteri
       // aynı kişiyi almış olabilir; veritabanı çakışmayı reddeder.
-      const end = new Date(Date.parse(args.start) + service.durationMinutes * 60_000).toISOString();
+      const segments = planFor(business, service.id, plan.profile, plan.extras);
+      const startMs = Date.parse(args.start);
+      const end = new Date(startMs + totalMinutes(segments) * 60_000).toISOString();
+      const profileIndex = pickProfile(service, plan.profile).index;
       let appointment = null;
       for (const staffId of slot.staffIds) {
         appointment = await store.addAppointmentIfFree({
@@ -305,7 +363,11 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
           staffId: staffId === SINGLE_RESOURCE ? undefined : staffId,
           start: args.start,
           end,
-        });
+          quotedPrice: quotedPriceFor(business, conversation, service.id, staffId === SINGLE_RESOURCE ? undefined : staffId, now, plan.extras),
+          busy: busyIntervals(startMs, segments),
+          profile: profileIndex,
+          extraServiceIds: plan.extras.length > 0 ? plan.extras : undefined,
+        }, { maxConcurrent: business.maxConcurrentCustomers });
         if (appointment) break;
       }
       if (!appointment) {
@@ -319,7 +381,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
           start: args.start,
           service: service.name,
           staff: appointment.staffId ? staffName(appointment.staffId) : undefined,
-          price: priceFor(business, service.id, appointment.staffId),
+          price: priceFor(business, service.id, appointment.staffId, now),
           // "Fark etmez" denip randevu belirli bir ustaya düşünce fiyat o ustanınkidir.
           note:
             args.staff_id === ANY && appointment.staffId && business.staff.some((s) => s.prices?.[service.id])
@@ -376,18 +438,21 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
       const service = business.services.find((s) => s.id === own.serviceId);
       if (!service) return { content: "Randevunun hizmeti artık listede yok; işletmeye devret.", isError: true };
       // Müsaitlik, taşınan randevunun kendisi sayılmadan hesaplanır.
-      const slot = (await slotsFor(ctx, args.start.slice(0, 10), service.id, args.staff_id, own.id)).find((s) => s.start === args.start);
+      const plan = { profile: own.profile, extras: own.extraServiceIds ?? [] };
+      const slot = (await slotsFor(ctx, args.start.slice(0, 10), service.id, args.staff_id, own.id, plan)).find((s) => s.start === args.start);
       if (!slot) {
         return { content: "Bu saat uygun değil veya geçerli bir saat değil. check_availability ile tekrar kontrol et.", isError: true };
       }
-      const end = new Date(Date.parse(args.start) + service.durationMinutes * 60_000).toISOString();
+      const segments = planFor(business, service.id, plan.profile, plan.extras);
+      const end = new Date(Date.parse(args.start) + totalMinutes(segments) * 60_000).toISOString();
       let moved = null;
       for (const staffId of slot.staffIds) {
         moved = await store.rescheduleAppointment(calendarId, own.id, {
           start: args.start,
           end,
           staffId: staffId === SINGLE_RESOURCE ? undefined : staffId,
-        });
+          busy: busyIntervals(Date.parse(args.start), segments),
+        }, { maxConcurrent: business.maxConcurrentCustomers });
         if (moved) break;
       }
       if (!moved) return { content: "Bu saat az önce doldu. check_availability ile yeni saatleri al.", isError: true };
@@ -398,7 +463,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
           start: moved.start,
           service: service.name,
           staff: moved.staffId ? staffName(moved.staffId) : undefined,
-          price: priceFor(business, service.id, moved.staffId),
+          price: priceFor(business, service.id, moved.staffId, now),
         }),
       };
     }
@@ -444,10 +509,14 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
       if (!quote || quote.matchQuality === "low") {
         return { content: "Benzer örnek bulunamadı veya fotoğraf yeterli değil. Fiyat verme; işletmeye devret." };
       }
+      const quotedPrice = withCampaign(business, formatRange(quote.priceMin, quote.priceMax), now);
+      // Randevu bu konuşmadan alınırsa takvimde "ön fiyat" olarak görünsün.
+      const at = (now ?? new Date()).toISOString();
+      conversation.lead = { ...conversation.lead, quote: `${quote.service}: ${quotedPrice}`, quoteAt: at, updatedAt: at };
       return {
         content: JSON.stringify({
           service: quote.service,
-          price: formatRange(quote.priceMin, quote.priceMax),
+          price: quotedPrice,
           confidence: quote.matchQuality,
           note: quote.note,
           reminder: "Bunu ön fiyat olarak söyle; kesin fiyat salonda belirlenir.",
@@ -504,7 +573,19 @@ function lastPhotoId(conversation: Conversation): string | undefined {
   return undefined;
 }
 
-async function slotsFor(ctx: ToolContext, date: string, serviceId: string, staffId: string, ignoreId?: string): Promise<Slot[]> {
+// Ek hizmetlerden geçerli olanlar (listede var, ana hizmetle aynı değil, tekrar yok).
+function validExtras(business: Business, serviceId: string, ids: string[] = []): string[] {
+  return [...new Set(ids)].filter((id) => id !== serviceId && business.services.some((s) => s.id === id));
+}
+
+async function slotsFor(
+  ctx: ToolContext,
+  date: string,
+  serviceId: string,
+  staffId: string,
+  ignoreId?: string,
+  plan: { profile?: number; extras?: string[] } = {},
+): Promise<Slot[]> {
   // Sadece o günün randevuları (gece yarısı taşmaları için bir gün pay).
   const dayStart = new Date(`${date}T00:00:00${ctx.business.utcOffset}`).getTime();
   const appointments = await ctx.store.listAppointments(calendarIdFor(ctx.business.id, ctx.conversation.channel), {
@@ -516,7 +597,9 @@ async function slotsFor(ctx: ToolContext, date: string, serviceId: string, staff
     date,
     serviceId,
     staffId: staffId === ANY ? undefined : staffId,
-    busy: appointments.filter((a) => a.id !== ignoreId).map((a) => ({ start: a.start, end: a.end, staffId: a.staffId })),
+    busy: appointments.filter((a) => a.id !== ignoreId && !a.cancelledAt),
+    profile: plan.profile,
+    extraServiceIds: plan.extras,
     now: ctx.now,
   });
 }

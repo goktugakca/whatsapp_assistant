@@ -4,12 +4,15 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { reopenHistory } from "@/lib/agent/run";
-import { freeSlots, SINGLE_RESOURCE } from "@/lib/availability";
-import { loadBusiness, phoneNumberIdFor } from "@/lib/business";
+import { freeSlots, planFor, SINGLE_RESOURCE } from "@/lib/availability";
+import { busyIntervals, pickProfile, totalMinutes } from "@/lib/schedule";
+import { loadBusiness, phoneNumberIdFor, priceFor } from "@/lib/business";
 import { validateBusiness } from "@/lib/business-schema";
+import { applyGaragePreset } from "@/lib/businesses/garage-ankara-preset";
 import { assertBusinessAccess } from "@/lib/dal";
 import { normalizePhone } from "@/lib/phone";
 import { fetchPageText } from "@/lib/fetch-page";
+import { sendLateNotice } from "@/lib/followups";
 import { extractServicesFromImages, extractServicesFromText, IMAGE_TYPES, MAX_IMAGES, type ImageType } from "@/lib/price-list-import";
 import type { ExtractedService } from "@/lib/service-merge";
 import { getStore, type Conversation, type Store } from "@/lib/store";
@@ -103,6 +106,23 @@ export async function saveBusinessSettings(_prev: SettingsState, formData: FormD
   revalidatePath("/panel", "layout");
   revalidatePath("/demo");
   return { ok: true, message: "Kaydedildi. Asistan bir sonraki mesajdan itibaren yeni bilgileri kullanır." };
+}
+
+// Garage Ankara'nın süre tablosunu, uzmanlarını ve konuşma kurallarını mevcut kayda işler
+// (lib/businesses/garage-ankara-preset.ts). Fiyatlar ve var olan hizmetler korunur.
+export async function applyGaragePresetAction(formData: FormData) {
+  const businessId = z.literal("garage-ankara").parse(formData.get("businessId"));
+  await assertBusinessAccess(businessId);
+  const store = await getStore();
+  const current = await loadBusiness(store, businessId);
+  if (!current) return;
+  const { business, matched, added } = applyGaragePreset(current);
+  const result = validateBusiness(business);
+  const back = `/panel/ayarlar?isletme=${businessId}`;
+  if (!result.ok) redirect(`${back}&hazir=${encodeURIComponent(`Uygulanamadı: ${result.errors.join("; ")}`)}`);
+  await store.saveBusinessSettings(result.business);
+  revalidatePath("/panel", "layout");
+  redirect(`${back}&hazir=${encodeURIComponent(`Hazır ayar uygulandı: ${matched.length} hizmet eşleşti, ${added.length} hizmet eklendi; uzmanlar, kapasite ve konuşma kuralları güncellendi.`)}`);
 }
 
 // Web sayfasından (işletmenin sitesi, fiyat sayfası) hizmet ve fiyatları çeker. Fotoğraf
@@ -216,7 +236,9 @@ export async function addManualAppointment(
 
   const store = await getStore();
   const business = await loadBusiness(store, input.businessId);
-  const service = business?.services.find((s) => s.id === input.serviceId);
+  const [serviceId, profileText] = input.serviceId.split("|");
+  const profile = profileText === undefined ? undefined : Number(profileText);
+  const service = business?.services.find((s) => s.id === serviceId);
   if (!business || !service) return fail("İşletme veya hizmet bulunamadı.");
 
   const start = `${input.date}T${input.time}:00${business.utcOffset}`;
@@ -231,7 +253,8 @@ export async function addManualAppointment(
         from: `${input.date}T00:00:00${business.utcOffset}`,
         to: `${input.date}T23:59:59${business.utcOffset}`,
       })
-    ).map((a) => ({ start: a.start, end: a.end, staffId: a.staffId })),
+    ).filter((a) => !a.cancelledAt),
+    profile,
   });
   const slot = slots.find((s) => s.start === start);
   if (!slot) {
@@ -244,7 +267,9 @@ export async function addManualAppointment(
     );
   }
 
-  const end = new Date(Date.parse(start) + service.durationMinutes * 60_000).toISOString();
+  const segments = planFor(business, service.id, profile);
+  const startMs = Date.parse(start);
+  const end = new Date(startMs + totalMinutes(segments) * 60_000).toISOString();
   for (const staffId of slot.staffIds) {
     const appointment = await store.addAppointmentIfFree({
       businessId: business.id,
@@ -257,7 +282,10 @@ export async function addManualAppointment(
       staffId: staffId === SINGLE_RESOURCE ? undefined : staffId,
       start,
       end,
-    });
+      quotedPrice: priceFor(business, service.id, staffId === SINGLE_RESOURCE ? undefined : staffId),
+      busy: busyIntervals(startMs, segments),
+      profile: pickProfile(service, profile).index,
+    }, { maxConcurrent: business.maxConcurrentCustomers });
     if (appointment) {
       revalidatePath("/panel", "layout");
       const who = business.staff.find((s) => s.id === appointment.staffId)?.name;
@@ -276,6 +304,62 @@ export async function cancelAppointmentAction(formData: FormData) {
   // Takvim sayfası "iptal edildi" mesajıyla aynı haftaya döner (sadece panel içi adres).
   const back = String(formData.get("back") ?? "");
   if (back.startsWith("/panel/")) redirect(back);
+}
+
+// Takvimdeki randevu kartından salonda alınan ücret girilir (boş bırakılırsa silinir).
+export async function setPaidAction(formData: FormData) {
+  const businessId = z.string().parse(formData.get("businessId"));
+  await assertBusinessAccess(businessId);
+  const appointmentId = z.string().parse(formData.get("appointmentId"));
+  const raw = String(formData.get("amount") ?? "").replace(/[^\d]/g, "");
+  const amount = raw ? Math.min(Number(raw), 10_000_000) : undefined;
+  await (await getStore()).setAppointmentPaid(businessId, appointmentId, amount);
+  revalidatePath("/panel", "layout");
+  const back = String(formData.get("back") ?? "");
+  if (back.startsWith("/panel/")) redirect(back);
+}
+
+// Randevu kartından süre profilini değiştirir (ör. salonda saç görülünce kısa → uzun). Başlangıç
+// ve uzman aynı kalır; yeni plan sığmıyorsa değişmez.
+export async function changeProfileAction(formData: FormData) {
+  const businessId = z.string().parse(formData.get("businessId"));
+  await assertBusinessAccess(businessId);
+  const appointmentId = z.string().parse(formData.get("appointmentId"));
+  const profile = z.coerce.number().int().min(0).parse(formData.get("profile"));
+  const back = String(formData.get("back") ?? "");
+  const store = await getStore();
+  const business = await loadBusiness(store, businessId);
+  const appointment = await store.getAppointment(appointmentId);
+  if (!business || !appointment || appointment.businessId !== businessId || appointment.cancelledAt) return;
+  const segments = planFor(business, appointment.serviceId, profile, appointment.extraServiceIds);
+  if (segments.length === 0) return;
+  const startMs = Date.parse(appointment.start);
+  const moved = await store.rescheduleAppointment(
+    businessId,
+    appointmentId,
+    {
+      start: appointment.start,
+      end: new Date(startMs + totalMinutes(segments) * 60_000).toISOString(),
+      staffId: appointment.staffId,
+      busy: busyIntervals(startMs, segments),
+      profile,
+    },
+    { maxConcurrent: business.maxConcurrentCustomers },
+  );
+  revalidatePath("/panel", "layout");
+  if (back.startsWith("/panel/")) redirect(moved ? back : `${back}&mesaj=sure-dolu`);
+}
+
+// Personel "Gecikiyor" dediğinde müşteriye "yolda mısınız?" mesajı gider (randevu başına bir kez).
+// Sonuç panelin üstünde gösterilir.
+export async function sendLateNoticeAction(formData: FormData) {
+  const businessId = z.string().parse(formData.get("businessId"));
+  await assertBusinessAccess(businessId);
+  const appointmentId = z.string().parse(formData.get("appointmentId"));
+  const result = await sendLateNotice({ store: await getStore(), businessId, appointmentId });
+  revalidatePath("/panel", "layout");
+  const notice = result.ok ? "Gecikme mesajı müşteriye gönderildi." : `Gecikme mesajı gönderilemedi: ${result.message}`;
+  redirect(`/panel?isletme=${encodeURIComponent(businessId)}&bildirim=${encodeURIComponent(notice)}`);
 }
 
 // Instagram bağlantısını kaldırır: anahtar silinir, mesajlar artık işlenmez. Geçmiş konuşmalar kalır.

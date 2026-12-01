@@ -40,6 +40,19 @@ interface Incoming {
   send: (text: string, options: string[]) => Promise<void>;
 }
 
+// İlk mesajda KVKK metninin altında sorulan ticari ileti onayı. Düğme metinleri asistanın kendi
+// "Evet/Hayır" seçenekleriyle karışmasın diye ayrı.
+export const CONSENT_QUESTION = "Randevu sonrası bilgilendirme, yorum ve kampanya mesajları almak ister misiniz?";
+export const CONSENT_YES = "Evet, isterim";
+export const CONSENT_NO = "Hayır, istemem";
+
+function consentAnswer(text: string): "yes" | "no" | undefined {
+  const t = text.trim().toLocaleLowerCase("tr");
+  if (t === CONSENT_YES.toLocaleLowerCase("tr")) return "yes";
+  if (t === CONSENT_NO.toLocaleLowerCase("tr")) return "no";
+  return undefined;
+}
+
 type Deps = { store: Store; createMessage?: CreateMessage; notify?: Parameters<typeof notifyHandoff>[2] };
 
 // Fotoğrafı indirip kaydeder. Panelde her zaman görünür; modele sadece konuşma başına sınır
@@ -127,6 +140,39 @@ async function handleIncoming(message: Incoming, deps: Deps): Promise<Outcome> {
       return conversation.status;
     }
 
+    const now = new Date().toISOString();
+    // Ticari ileti onayı düğmesine basıldı: kaydet, asistanı çalıştırmadan kısa teşekkür.
+    const answer = conversation.marketingConsent === "pending" ? consentAnswer(text) : undefined;
+    if (answer) {
+      conversation.marketingConsent = answer;
+      conversation.marketingConsentAt = now;
+      const ack =
+        answer === "yes"
+          ? "Teşekkürler, tercihiniz kaydedildi. Size nasıl yardımcı olabilirim?"
+          : "Tercihiniz kaydedildi; size bilgilendirme ve kampanya mesajı göndermeyeceğiz. Size nasıl yardımcı olabilirim?";
+      conversation.transcript.push({ from: "customer", text, at: now }, { from: "assistant", text: ack, at: now });
+      conversation.history.push({ role: "user", content: text }, { role: "assistant", content: ack });
+      await store.saveConversation(conversation);
+      try {
+        await message.send(ack, []);
+      } catch (error) {
+        console.error(`${message.channel} onay yanıtı gönderilemedi:`, error);
+      }
+      return "replied";
+    }
+
+    // İlk kez yazan müşteriye KVKK bilgilendirmesi ve ticari ileti onayı sorusu (bir kez).
+    let notice: string | undefined;
+    if (conversation.transcript.length === 0 && conversation.marketingConsent === undefined && (business.welcomeNotice || business.googleReviewUrl)) {
+      notice = [business.welcomeNotice?.trim(), CONSENT_QUESTION].filter(Boolean).join("\n\n");
+      conversation.marketingConsent = "pending";
+      try {
+        await message.send(notice, [CONSENT_YES, CONSENT_NO]);
+      } catch (error) {
+        console.error(`${message.channel} KVKK bilgilendirmesi gönderilemedi:`, error);
+      }
+    }
+
     const wasBot = conversation.status === "bot";
     const customerEntry = conversation.transcript.length; // runAssistant müşterinin mesajını buraya ekler
     const { reply, options, appointments } = await runAssistant({
@@ -140,6 +186,8 @@ async function handleIncoming(message: Incoming, deps: Deps): Promise<Outcome> {
     // Sınır dolduğu için modele gösterilmeyen fotoğraf panelde yine de görünsün.
     if (panelMediaId)
       conversation.transcript[customerEntry].mediaId = panelMediaId;
+    // Bilgilendirme müşterinin ilk mesajından hemen sonra, asistanın yanıtından önce gitti.
+    if (notice) conversation.transcript.splice(customerEntry + 1, 0, { from: "assistant", text: notice, at: now });
     await store.saveConversation(conversation);
     // Asistan bu turda konuşmayı personele bıraktıysa işletmeye haber ver (engellemede değil).
     const after = conversation.status as Conversation["status"]; // runAssistant durumu değiştirmiş olabilir

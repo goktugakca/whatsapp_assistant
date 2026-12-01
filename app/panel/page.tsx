@@ -5,8 +5,9 @@ import { getStore, type Channel, type Conversation } from "@/lib/store";
 import { verticals } from "@/lib/verticals";
 import { resolvePanelBusiness } from "@/lib/dal";
 import { PanelHeader } from "./panel-header";
-import { blockConversation, resumeAssistant, sendStaffReply } from "./actions";
+import { blockConversation, resumeAssistant, sendLateNoticeAction, sendStaffReply } from "./actions";
 import { ConfirmButton, ScrollToBottom } from "./ui";
+import { dueForLastNudge } from "@/lib/dm-followup";
 
 export const metadata = { title: "Panel · Sırada" };
 
@@ -24,9 +25,15 @@ function fmt(iso: string) {
   return timeFmt.format(new Date(iso));
 }
 
+// "Gecikiyor" düğmesi randevu saati geldikten sonra 3 saat boyunca görünür.
+function lateNoticeAllowed(start: string, nowMs: number): boolean {
+  const startMs = Date.parse(start);
+  return startMs <= nowMs && nowMs - startMs < 3 * 60 * 60_000;
+}
+
 export default async function PanelPage(props: PageProps<"/panel">) {
   await connection(); // Her istekte güncel veri
-  const { isletme, kanal } = await props.searchParams;
+  const { isletme, kanal, bildirim } = await props.searchParams;
   const store = await getStore();
   const nowMs = new Date().getTime();
   const { session, businessId } = await resolvePanelBusiness(isletme);
@@ -41,6 +48,7 @@ export default async function PanelPage(props: PageProps<"/panel">) {
     session.isAdmin ? store.listWaitlist() : Promise.resolve([]),
   ]);
   const handoffs = conversations.filter((c) => c.status === "handoff");
+  const lastNudges = conversations.filter((c) => dueForLastNudge(c, new Date(nowMs)));
   // Konuşmalar kanala göre sekmelerde: WhatsApp, Instagram, demo. Demo sekmesi sadece demo
   // konuşması varsa görünür. Varsayılan sekme, konuşması olan ilk kanal.
   const tabs = (["whatsapp", "instagram", "demo"] as const)
@@ -94,6 +102,12 @@ export default async function PanelPage(props: PageProps<"/panel">) {
         </dl>
       </header>
 
+      {typeof bildirim === "string" && bildirim && (
+        <p role="status" className="mt-6 rounded-lg border border-border bg-bubble-out px-4 py-2 text-sm">
+          {bildirim.slice(0, 400)}
+        </p>
+      )}
+
       <section className="mt-8">
         <h2 className="text-lg font-semibold">Randevular</h2>
         {appointments.length === 0 ? (
@@ -108,6 +122,9 @@ export default async function PanelPage(props: PageProps<"/panel">) {
                   <th className="px-4 py-2 font-medium">Hizmet</th>
                   {hasStaff && <th className="px-4 py-2 font-medium">Çalışan</th>}
                   <th className="hidden px-4 py-2 font-medium sm:table-cell">İletişim</th>
+                  <th className="px-4 py-2 font-medium">
+                    <span className="sr-only">İşlem</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -121,6 +138,22 @@ export default async function PanelPage(props: PageProps<"/panel">) {
                     <td className="px-4 py-2">{serviceName(a.serviceId)}</td>
                     {hasStaff && <td className="px-4 py-2">{staffName(a.staffId)}</td>}
                     <td className="hidden px-4 py-2 font-mono text-xs sm:table-cell">{a.contact}</td>
+                    <td className="px-4 py-2 text-right whitespace-nowrap">
+                      {a.lateNoticeAt ? (
+                        <span className="text-xs text-muted">Gecikme mesajı gitti</span>
+                      ) : lateNoticeAllowed(a.start, nowMs) ? (
+                        <form action={sendLateNoticeAction}>
+                          <input type="hidden" name="businessId" value={business.id} />
+                          <input type="hidden" name="appointmentId" value={a.id} />
+                          <ConfirmButton
+                            message={`${a.customerName} kişisine "Sizi bekliyoruz, yolda mısınız?" mesajı gönderilsin mi?`}
+                            className="btn btn-line btn-sm"
+                          >
+                            Gecikiyor
+                          </ConfirmButton>
+                        </form>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -128,6 +161,27 @@ export default async function PanelPage(props: PageProps<"/panel">) {
           </div>
         )}
       </section>
+
+      {lastNudges.length > 0 && (
+        <section className="mt-8 rounded-xl border border-border bg-card p-4 text-sm">
+          <h2 className="font-semibold">Son nazik mesaj bekleyenler ({lastNudges.length})</h2>
+          <p className="mt-1 text-muted">
+            Bu müşterilere takip mesajı gitti, bir haftadır yazmadılar. WhatsApp/Instagram 24 saati geçen konuşmada otomatik mesaja
+            izin vermediği için son mesajı uygulamadan siz gönderin; sonra yazılmaz.
+          </p>
+          <p className="mt-2 rounded-lg bg-bubble-out px-3 py-2">
+            &ldquo;[İsim] Hanım, sizi rahatsız etmek istemem. Ne zaman hazır olursanız buradayız; saçınızla ilgili aklınıza takılan bir şey olursa yazmanız yeterli.&rdquo;
+          </p>
+          <ul className="mt-2 list-disc pl-5">
+            {lastNudges.map((c) => (
+              <li key={c.id}>
+                {c.contactName ?? c.contact} · {CHANNEL_LABEL[c.channel]}
+                {c.channel === "whatsapp" ? <span className="font-mono text-xs text-muted"> · +{c.contact}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="mt-10">
         <h2 className="text-lg font-semibold">Konuşmalar</h2>
