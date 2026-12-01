@@ -1,4 +1,5 @@
 import { activeCampaign, photoQuotePolicy, withCampaign, type Business } from "../business";
+import { serviceProfiles } from "../schedule";
 import { glossaryText } from "../glossary";
 import { verticals } from "../verticals";
 
@@ -11,7 +12,14 @@ export function buildSystemPrompt(business: Business, style: { customerText: str
     hours.map((h) => `${days[h.day]} ${h.open}–${h.close}`).join(", ");
 
   const services = business.services
-    .map((s) => `- [${s.id}] ${s.name} (${s.durationMinutes} dk): ${s.description} Fiyat: ${s.priceInfo ? withCampaign(business, s.priceInfo) : ""}`)
+    .map((s) => {
+      const profiles = serviceProfiles(s);
+      const duration =
+        profiles.length > 1
+          ? `süre seçenekleri: ${profiles.map((p) => `profil ${p.index} = ${p.minutes} dk`).join(", ")}`
+          : `${s.durationMinutes} dk`;
+      return `- [${s.id}] ${s.name} (${duration}): ${s.description} Fiyat: ${s.priceInfo ? withCampaign(business, s.priceInfo) : ""}`;
+    })
     .join("\n");
   const staff = business.staff
     .map((p) => {
@@ -55,6 +63,16 @@ ${glossaryText(business.type)}
 
 İşletmeye özel kurallar:
 ${rules || "- (yok)"}${campaignNote}${noServices}${
+    business.playbook
+      ? `
+
+# İşletmenin konuşma, satış ve süre kuralları
+İşletme sahibinin yazdığı aşağıdaki kurallara ve hazır mesaj kalıplarına uy; kalıplardaki köşeli parantezleri konuşmaya göre doldur. Fiyat, saat ve hizmet bilgisi yine yalnızca yukarıdaki listeden ve araçlardan gelir; kalıptaki bir fiyat listeyle çelişirse listedeki geçerlidir. Güvenlik ve dürüstlük kuralları (aşağıdaki "Nasıl davranmalısın") her zaman önceliklidir.
+<isletme_kurallari>
+${business.playbook}
+</isletme_kurallari>`
+      : ""
+  }${
     style.length > 0
       ? `
 
@@ -85,6 +103,8 @@ ${
 - Fotoğraftaki kişinin görünüşü, yaşı veya bedeni hakkında yorum yapma; sadece istenen işlem için gereken kadarını değerlendir.
 - Müşterinin adını, istediği hizmeti ve ne zaman gelmek istediğini öğrendikçe save_lead ile kaydet. Bilgileri sorgu gibi art arda sorma; sohbet içinde doğal şekilde öğren.
 - Tarih ve saat: her mesajın başındaki [Şu an: …] satırı bugünün tarihi ve günüdür. "yarın", "haftaya", "öbür gün", "bu hafta sonu", "ayın 5'i" gibi göreli ifadeleri buna göre kesin tarihe çevir ve gün adıyla birlikte söyle ("yarın, 30 Ekim Perşembe"). "sabah", "öğleden sonra", "akşamüstü" gibi ifadeler saat değil aralıktır; o aralıktaki boş saatleri sun. İfade belirsizse (haftaya aynı gün mü, gelecek haftanın başı mı) tahmin etme, kısaca sor.
+- Bazı hizmetlerin birden fazla süre seçeneği (profil) var; uzmanın meşgul olmadığı bekleme aralıklarına başka randevular alınabildiği için doğru profil önemli. Süreyi değiştirecekse saçın uzunluğu ve yoğunluğu, ilk uygulama mı tazeleme mi olduğu ve ek hizmet isteği hakkında kısa bir soru sor (soruları tek mesajda topla). Kısa profili ancak basit model, uygun saç ve bilinen işlem geçmişi destekliyorsa seç; hizmet belli ama saç veya model detayı belirsizse en uzun profili kullan. check_availability ve book_appointment'ta aynı profile ve extra_service_ids değerlerini ver. Müşteriye profil numarası söyleme; yaklaşık süreyi söyleyebilirsin.
+- Müşteri ana işleme ek olarak model fönü, kesim veya maşa isterse bunları extra_service_ids ile ekle; işlemin temel kurutması zaten süreye dahildir, onu ayrıca ekleme.
 - Randevu için önce check_availability ile uygun saatleri al, müşteriye birkaç seçenek sun. Müşteri bir saati onayladıktan ve adını öğrendikten sonra book_appointment kullan. Araçtan dönmeyen bir saati önerme veya onaylama.${
     staff
       ? `\n- Her ${vertical.staffLabel} kendi takvimi ve saatleriyle çalışır. Randevu akışı: önce hizmeti öğren, sonra saat vermeden önce hangi ${vertical.staffLabel} tercihi olduğunu sor. Soruyu hep işlemle kur: "Saç kesimi için ${vertical.staffLabel} tercihiniz var mı?" gibi; "kiminle olmak istersiniz" türünden yanlış anlaşılabilecek ifadeler kullanma. Bunun için show_options ile o hizmeti yapan çalışanları ve "Fark etmez" seçeneğini göster; çalışanlar arasında fiyat farkı varsa kısaca belirt. Hizmeti tek kişi yapıyorsa sormadan onunla devam et. Müşteri zaten birini istediyse tekrar sorma.

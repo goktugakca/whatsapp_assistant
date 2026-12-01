@@ -19,7 +19,7 @@ import type {
   WaitlistEntry,
 } from "./store";
 import type { Business } from "./business";
-import { conversationLockKey } from "./store";
+import { appointmentFits, conversationLockKey, movedBusy, type BookingRules, type RescheduleChange } from "./store";
 
 // Store'un ihtiyaç duyduğu en küçük veritabanı arayüzü. Üretimde node-postgres,
 // testlerde gömülü PGlite ile karşılanır.
@@ -76,9 +76,7 @@ export function createPgDatabase(url: string): Database {
   };
 }
 
-const EXCLUSION_VIOLATION = "23P01";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEADLOCK = "40P01";
 
 type Row = Record<string, unknown>;
 
@@ -126,6 +124,9 @@ function toAppointment(r: Row): Appointment {
     reviewSentAt: r.review_sent_at ? iso(r.review_sent_at) : undefined,
     lateNoticeAt: r.late_notice_at ? iso(r.late_notice_at) : undefined,
     quotedPrice: opt(r.quoted_price),
+    busy: (r.busy as Appointment["busy"]) ?? undefined,
+    profile: r.profile === null || r.profile === undefined ? undefined : Number(r.profile),
+    extraServiceIds: (r.extra_service_ids as string[] | null) ?? undefined,
     paidAmount: r.paid_amount === null || r.paid_amount === undefined ? undefined : Number(r.paid_amount),
   };
 }
@@ -312,64 +313,69 @@ export class PostgresStore implements Store {
     await this.db.query(`update appointments set ${FLAG_COLUMN[flag]} = null where id = $1`, [id]);
   }
 
-  async addAppointmentIfFree(input: NewAppointment) {
-    // Kilit (insertAppointment) deadlock'u pratikte önler; yine de Postgres bir isteği
-    // deadlock ile iptal ederse yeniden denenir: ya eklenir ya da çakışma döner.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await this.insertAppointment(input);
-      } catch (error) {
-        const code = (error as { code?: string }).code;
-        if (code === EXCLUSION_VIOLATION) return null;
-        if (code === DEADLOCK && attempt < 5) {
-          await new Promise((r) => setTimeout(r, 10 + Math.random() * 40 * attempt));
-          continue;
-        }
-        throw error;
-      }
-    }
-  }
-
-  private async insertAppointment(input: NewAppointment) {
-    // Aynı işletme + kaynak için eklemeler, deyim bitene kadar tutulan bir kilitle sıraya
-    // girer: ikinci istek birincinin kaydını görür ve deadlock yerine çakışma hatası alır.
-    const [row] = await this.db.query<Row>(
-      `with lock as (select pg_advisory_xact_lock(hashtextextended($2 || ':' || coalesce($7, '_'), 0)))
-       insert into appointments
-         (id, business_id, conversation_id, customer_name, contact, service_id, staff_id, start_at, end_at, source, channel, quoted_price)
-       select $1, $2, $3::uuid, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11, $12 from lock
-       returning *`,
-      [
-        randomUUID(),
-        input.businessId,
-        input.conversationId ?? null,
-        input.customerName,
-        input.contact,
-        input.serviceId,
-        input.staffId ?? null,
-        input.start,
-        input.end,
-        input.source,
-        input.channel ?? null,
-        input.quotedPrice ?? null,
-      ],
+  // Aralığa değen, iptal edilmemiş randevular (çakışma ve kapasite denetimi için).
+  private async overlapping(businessId: string, start: string, end: string, exceptId?: string) {
+    const rows = await this.db.query<Row>(
+      `select * from appointments
+       where business_id = $1 and cancelled_at is null and start_at < $3::timestamptz and end_at > $2::timestamptz
+         and ($4::uuid is null or id <> $4::uuid)`,
+      [businessId, start, end, exceptId ?? null],
     );
-    return toAppointment(row);
+    return rows.map(toAppointment);
   }
 
-  async rescheduleAppointment(businessId: string, id: string, change: { start: string; end: string; staffId?: string }) {
-    if (!UUID_RE.test(id)) return undefined;
-    try {
+  async addAppointmentIfFree(input: NewAppointment, rules?: BookingRules) {
+    // Aynı işletmenin eklemeleri sırayla: denetim ile kayıt arasında başka randevu giremez.
+    return this.db.withLock(`booking:${input.businessId}`, async () => {
+      const existing = await this.overlapping(input.businessId, input.start, input.end);
+      if (!appointmentFits(existing, input, rules)) return null;
       const [row] = await this.db.query<Row>(
-        `update appointments set start_at = $3::timestamptz, end_at = $4::timestamptz, staff_id = $5
+        `insert into appointments
+           (id, business_id, conversation_id, customer_name, contact, service_id, staff_id, start_at, end_at,
+            source, channel, quoted_price, busy, profile, extra_service_ids)
+         values ($1, $2, $3::uuid, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11, $12, $13::jsonb, $14, $15)
+         returning *`,
+        [
+          randomUUID(),
+          input.businessId,
+          input.conversationId ?? null,
+          input.customerName,
+          input.contact,
+          input.serviceId,
+          input.staffId ?? null,
+          input.start,
+          input.end,
+          input.source,
+          input.channel ?? null,
+          input.quotedPrice ?? null,
+          input.busy ? JSON.stringify(input.busy) : null,
+          input.profile ?? null,
+          input.extraServiceIds ?? null,
+        ],
+      );
+      return toAppointment(row);
+    });
+  }
+
+  async rescheduleAppointment(businessId: string, id: string, change: RescheduleChange, rules?: BookingRules) {
+    if (!UUID_RE.test(id)) return undefined;
+    return this.db.withLock(`booking:${businessId}`, async () => {
+      const [current] = await this.db.query<Row>(
+        "select * from appointments where id = $1 and business_id = $2 and cancelled_at is null",
+        [id, businessId],
+      );
+      if (!current) return undefined;
+      const busy = movedBusy(toAppointment(current), change);
+      const existing = await this.overlapping(businessId, change.start, change.end, id);
+      if (!appointmentFits(existing, { ...change, busy }, rules)) return null;
+      const [row] = await this.db.query<Row>(
+        `update appointments set start_at = $3::timestamptz, end_at = $4::timestamptz, staff_id = $5, busy = $6::jsonb,
+           profile = coalesce($7, profile), extra_service_ids = coalesce($8, extra_service_ids)
          where id = $1 and business_id = $2 and cancelled_at is null returning *`,
-        [id, businessId, change.start, change.end, change.staffId ?? null],
+        [id, businessId, change.start, change.end, change.staffId ?? null, busy ? JSON.stringify(busy) : null, change.profile ?? null, change.extraServiceIds ?? null],
       );
       return row ? toAppointment(row) : undefined;
-    } catch (error) {
-      if ((error as { code?: string }).code === EXCLUSION_VIOLATION) return null;
-      throw error;
-    }
+    });
   }
 
   async forgetMessagesBefore(iso: string) {

@@ -1,16 +1,11 @@
 import type { Business, Staff, WorkingHours } from "./business";
+import { busyIntervals, fits, pickProfile, planSegments, totalMinutes, type Booked, type Segment } from "./schedule";
 
 // Tarih ve saatler işletmenin yerel saatinde "YYYY-MM-DD" / "HH:mm" olarak çalışılır,
 // dışarıya ofsetli ISO metin olarak verilir (2026-10-27T10:00:00+03:00).
 
 // Çalışanı olmayan işletmeler tek bir takvim gibi davranır; bu sahte kaynak kimliği onu temsil eder.
 export const SINGLE_RESOURCE = "_";
-
-export interface BusyRange {
-  start: string; // ISO
-  end: string; // ISO
-  staffId?: string; // Yoksa SINGLE_RESOURCE
-}
 
 export interface Slot {
   start: string;
@@ -53,10 +48,12 @@ export function freeSlots(params: {
   date: string;
   serviceId: string;
   staffId?: string; // Belirli bir çalışan istenirse
-  busy: BusyRange[];
+  busy: Booked[]; // O günün (ve komşu günlerin) iptal edilmemiş randevuları
+  profile?: number; // Süre profili; verilmezse en uzunu
+  extraServiceIds?: string[]; // Sonuna eklenen ek hizmetler
   now?: Date;
 }): Slot[] {
-  const { business, date, busy } = params;
+  const { business, date } = params;
   if (!DATE_RE.test(date)) return [];
   const service = business.services.find((s) => s.id === params.serviceId);
   if (!service) return [];
@@ -65,34 +62,53 @@ export function freeSlots(params: {
   const businessHours = business.workingHours.find((h) => h.day === weekday);
   if (!businessHours) return [];
 
+  const segments = planFor(business, service.id, params.profile, params.extraServiceIds);
+  const total = totalMinutes(segments);
   const now = (params.now ?? new Date()).getTime();
-  const durationMs = service.durationMinutes * 60_000;
   const resources = resourcesFor(business, service.id, params.staffId).flatMap((r) => {
     const hours: WorkingHours | undefined = r.workingHours
       ? r.workingHours.find((h) => h.day === weekday)
       : businessHours;
     if (!hours) return [];
-    const busyMs = busy
-      .filter((b) => (b.staffId ?? SINGLE_RESOURCE) === r.id)
-      .map((b) => [Date.parse(b.start), Date.parse(b.end)] as const);
-    return [{ id: r.id, open: toMinutes(hours.open), close: toMinutes(hours.close), busyMs }];
+    return [{ id: r.id, open: toMinutes(hours.open), close: toMinutes(hours.close) }];
   });
 
   const slots: Slot[] = [];
   const open = toMinutes(businessHours.open);
   const close = toMinutes(businessHours.close);
-  for (let t = open; t + service.durationMinutes <= close; t += business.slotMinutes) {
+  for (let t = open; t + total <= close; t += business.slotMinutes) {
     const start = localIso(date, t, business.utcOffset);
     const startMs = Date.parse(start);
     if (startMs <= now) continue;
-    const endMs = startMs + durationMs;
+    const endMs = startMs + total * 60_000;
+    const busy = busyIntervals(startMs, segments).map((i) => [Date.parse(i.start), Date.parse(i.end)] as [number, number]);
     const staffIds = resources
-      .filter((r) => t >= r.open && t + service.durationMinutes <= r.close)
-      .filter((r) => !r.busyMs.some(([bs, be]) => startMs < be && bs < endMs))
+      .filter((r) => t >= r.open && t + total <= r.close)
+      .filter((r) =>
+        fits({
+          existing: params.busy,
+          staffId: r.id === SINGLE_RESOURCE ? undefined : r.id,
+          startMs,
+          endMs,
+          busy,
+          maxConcurrent: business.maxConcurrentCustomers,
+        }),
+      )
       .map((r) => r.id);
     if (staffIds.length > 0) slots.push({ start, staffIds });
   }
   return slots;
+}
+
+// Randevunun planı: ana hizmetin seçilen profili + ek hizmetler (her biri en uzun profiliyle).
+export function planFor(business: Business, serviceId: string, profile?: number, extraServiceIds: string[] = []): Segment[] {
+  const service = business.services.find((s) => s.id === serviceId);
+  if (!service) return [];
+  const extras = extraServiceIds
+    .map((id) => business.services.find((s) => s.id === id))
+    .filter((s): s is NonNullable<typeof s> => !!s && s.id !== serviceId)
+    .map((s) => pickProfile(s));
+  return planSegments(pickProfile(service, profile), extras);
 }
 
 // Modele "şu an" bilgisini işletmenin yerel saatiyle vermek için.

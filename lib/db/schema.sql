@@ -56,19 +56,16 @@ alter table appointments add column if not exists paid_amount integer;
 alter table conversations add column if not exists marketing_consent text;
 alter table conversations add column if not exists marketing_consent_at timestamptz;
 
--- Aynı işletmede aynı kaynağa zaman aralığı çakışan iki aktif randevu olamaz. İptal edilen
--- randevu saati boşaltır. (Eski, iptali hesaba katmayan kısıt kaldırılır.)
+-- Süre şablonları: uzmanın dolu dilimleri (boya beklerken araya randevu alınabilir), seçilen
+-- profil ve ek hizmetler.
+alter table appointments add column if not exists busy jsonb;
+alter table appointments add column if not exists profile integer;
+alter table appointments add column if not exists extra_service_ids text[];
+
+-- Çakışma artık tüm aralık yerine uzmanın dolu dilimlerine ve salon kapasitesine göre,
+-- işletme kilidi altında uygulamada denetlenir (lib/schedule.ts). Eski aralık kısıtları kalkar.
 alter table appointments drop constraint if exists appointments_no_overlap;
-do $$
-begin
-  if not exists (select 1 from pg_constraint where conname = 'appointments_no_overlap_active') then
-    alter table appointments add constraint appointments_no_overlap_active exclude using gist (
-      business_id with =,
-      resource with =,
-      tstzrange(start_at, end_at) with &&
-    ) where (cancelled_at is null);
-  end if;
-end $$;
+alter table appointments drop constraint if exists appointments_no_overlap_active;
 
 create index if not exists appointments_business_start_idx on appointments (business_id, start_at);
 

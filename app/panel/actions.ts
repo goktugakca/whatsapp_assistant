@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { reopenHistory } from "@/lib/agent/run";
-import { freeSlots, SINGLE_RESOURCE } from "@/lib/availability";
+import { freeSlots, planFor, SINGLE_RESOURCE } from "@/lib/availability";
+import { busyIntervals, pickProfile, totalMinutes } from "@/lib/schedule";
 import { loadBusiness, phoneNumberIdFor, priceFor } from "@/lib/business";
 import { validateBusiness } from "@/lib/business-schema";
 import { assertBusinessAccess } from "@/lib/dal";
@@ -217,7 +218,9 @@ export async function addManualAppointment(
 
   const store = await getStore();
   const business = await loadBusiness(store, input.businessId);
-  const service = business?.services.find((s) => s.id === input.serviceId);
+  const [serviceId, profileText] = input.serviceId.split("|");
+  const profile = profileText === undefined ? undefined : Number(profileText);
+  const service = business?.services.find((s) => s.id === serviceId);
   if (!business || !service) return fail("İşletme veya hizmet bulunamadı.");
 
   const start = `${input.date}T${input.time}:00${business.utcOffset}`;
@@ -232,7 +235,8 @@ export async function addManualAppointment(
         from: `${input.date}T00:00:00${business.utcOffset}`,
         to: `${input.date}T23:59:59${business.utcOffset}`,
       })
-    ).map((a) => ({ start: a.start, end: a.end, staffId: a.staffId })),
+    ).filter((a) => !a.cancelledAt),
+    profile,
   });
   const slot = slots.find((s) => s.start === start);
   if (!slot) {
@@ -245,7 +249,9 @@ export async function addManualAppointment(
     );
   }
 
-  const end = new Date(Date.parse(start) + service.durationMinutes * 60_000).toISOString();
+  const segments = planFor(business, service.id, profile);
+  const startMs = Date.parse(start);
+  const end = new Date(startMs + totalMinutes(segments) * 60_000).toISOString();
   for (const staffId of slot.staffIds) {
     const appointment = await store.addAppointmentIfFree({
       businessId: business.id,
@@ -259,7 +265,9 @@ export async function addManualAppointment(
       start,
       end,
       quotedPrice: priceFor(business, service.id, staffId === SINGLE_RESOURCE ? undefined : staffId),
-    });
+      busy: busyIntervals(startMs, segments),
+      profile: pickProfile(service, profile).index,
+    }, { maxConcurrent: business.maxConcurrentCustomers });
     if (appointment) {
       revalidatePath("/panel", "layout");
       const who = business.staff.find((s) => s.id === appointment.staffId)?.name;
@@ -291,6 +299,37 @@ export async function setPaidAction(formData: FormData) {
   revalidatePath("/panel", "layout");
   const back = String(formData.get("back") ?? "");
   if (back.startsWith("/panel/")) redirect(back);
+}
+
+// Randevu kartından süre profilini değiştirir (ör. salonda saç görülünce kısa → uzun). Başlangıç
+// ve uzman aynı kalır; yeni plan sığmıyorsa değişmez.
+export async function changeProfileAction(formData: FormData) {
+  const businessId = z.string().parse(formData.get("businessId"));
+  await assertBusinessAccess(businessId);
+  const appointmentId = z.string().parse(formData.get("appointmentId"));
+  const profile = z.coerce.number().int().min(0).parse(formData.get("profile"));
+  const back = String(formData.get("back") ?? "");
+  const store = await getStore();
+  const business = await loadBusiness(store, businessId);
+  const appointment = await store.getAppointment(appointmentId);
+  if (!business || !appointment || appointment.businessId !== businessId || appointment.cancelledAt) return;
+  const segments = planFor(business, appointment.serviceId, profile, appointment.extraServiceIds);
+  if (segments.length === 0) return;
+  const startMs = Date.parse(appointment.start);
+  const moved = await store.rescheduleAppointment(
+    businessId,
+    appointmentId,
+    {
+      start: appointment.start,
+      end: new Date(startMs + totalMinutes(segments) * 60_000).toISOString(),
+      staffId: appointment.staffId,
+      busy: busyIntervals(startMs, segments),
+      profile,
+    },
+    { maxConcurrent: business.maxConcurrentCustomers },
+  );
+  revalidatePath("/panel", "layout");
+  if (back.startsWith("/panel/")) redirect(moved ? back : `${back}&mesaj=sure-dolu`);
 }
 
 // Personel "Gecikiyor" dediğinde müşteriye "yolda mısınız?" mesajı gider (randevu başına bir kez).

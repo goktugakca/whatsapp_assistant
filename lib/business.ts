@@ -24,6 +24,10 @@ export interface Service {
   description: string;
   durationMinutes: number;
   priceInfo: string; // Serbest metin: "450–750 TL" gibi. Asistan fiyat olarak sadece bunu söyler.
+  // Süre şablonları (lib/schedule.ts): "D30 A30 D30" — D uzman dolu, A müşteri bekliyor (uzman
+  // boşta, araya randevu alınabilir). Birden fazlaysa ilki kısa, sonuncusu uzun profil.
+  // Yoksa durationMinutes boyunca dolu. Varsa durationMinutes en uzun şablonun süresidir.
+  profiles?: string[];
 }
 
 export interface WorkingHours {
@@ -76,6 +80,10 @@ export interface Business {
   // Müşteri ilk kez yazdığında gönderilen bilgilendirme (KVKK aydınlatma) metni; altına ticari
   // ileti onayı sorusu (Evet/Hayır) eklenir.
   welcomeNotice?: string;
+  // Salonda aynı anda en fazla müşteri (boya bekleyenler dahil). Boşsa sınır yok.
+  maxConcurrentCustomers?: number;
+  // İşletmeye özel konuşma, satış ve süre kuralları (serbest metin); asistanın istemine girer.
+  playbook?: string;
   // Randevunun ertesi günü müşteriden yorum istenirken gönderilen Google yorum bağlantısı.
   googleReviewUrl?: string;
   // Gerçek pilot işletme (örnek değil): herkese açık demoda gösterilmez. Kodda tanımlıdır,

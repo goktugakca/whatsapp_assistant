@@ -6,10 +6,11 @@ import { appUrl, toCard } from "@/lib/calendar";
 import { feedToken } from "@/lib/calendar-feed";
 import { getStore, type Appointment, type Conversation, type Store } from "@/lib/store";
 import { verticals } from "@/lib/verticals";
+import { formatPattern, serviceProfiles } from "@/lib/schedule";
 import { isDate, localDate, localMinutes, mondayOf, weekDays, addDays } from "@/lib/week";
 import { resolvePanelBusiness } from "@/lib/dal";
 import { PanelHeader } from "../panel-header";
-import { cancelAppointmentAction, setPaidAction } from "../actions";
+import { cancelAppointmentAction, changeProfileAction, setPaidAction } from "../actions";
 import { ManualAppointmentForm } from "./manual-appointment-form";
 import { ConfirmButton, ScrollToColumn } from "../ui";
 
@@ -36,6 +37,21 @@ const tl = new Intl.NumberFormat("tr-TR");
 const fullDate = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric" });
 // Ücreti alınmış randevu: yeşil çerçeve.
 const PAID_RING = "ring-2 ring-ok";
+// Uzmanın boşta olduğu bekleme aralığı (ör. boya etki süresi): blok içinde açık taralı.
+const WAIT_BG = "repeating-linear-gradient(45deg, color-mix(in srgb, var(--card) 70%, transparent) 0 3px, transparent 3px 7px)";
+
+// Randevunun bekleme aralıkları: dolu dilimler arasındaki boşluklar (başlangıçtan dakika olarak).
+function waitGaps(a: Appointment): { offset: number; minutes: number }[] {
+  if (!a.busy || a.busy.length < 2) return [];
+  const start = Date.parse(a.start);
+  const gaps: { offset: number; minutes: number }[] = [];
+  for (let i = 1; i < a.busy.length; i++) {
+    const from = Date.parse(a.busy[i - 1].end);
+    const to = Date.parse(a.busy[i].start);
+    if (to > from) gaps.push({ offset: (from - start) / 60_000, minutes: (to - from) / 60_000 });
+  }
+  return gaps;
+}
 const CHANNEL_NAME = { whatsapp: "WhatsApp", instagram: "Instagram", demo: "Demo" } as const;
 
 type CustomerDetail = {
@@ -163,6 +179,11 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
         </nav>
       )}
 
+      {mesaj === "sure-dolu" && (
+        <p role="status" className="mt-4 rounded-lg border border-border bg-card px-4 py-2 text-sm text-danger">
+          Süre değiştirilemedi: yeni süre başka bir randevuyla ya da salon kapasitesiyle çakışıyor.
+        </p>
+      )}
       {mesaj === "iptal" && (
         <p role="status" className="mt-4 rounded-lg border border-border bg-card px-4 py-2 text-sm text-ok">
           Randevu iptal edildi; saat yeniden boşa çıktı.
@@ -240,14 +261,26 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
                         width: `calc(${width}% - 4px)`,
                       }}
                     >
-                      <span className="block truncate whitespace-nowrap">
+                      {waitGaps(a).map((g) => (
+                        <span
+                          key={g.offset}
+                          aria-hidden
+                          className="pointer-events-none absolute inset-x-0 border-y border-dashed border-current/30"
+                          style={{
+                            top: (g.offset / 60) * HOUR_HEIGHT,
+                            height: (g.minutes / 60) * HOUR_HEIGHT,
+                            background: WAIT_BG,
+                          }}
+                        />
+                      ))}
+                      <span className="relative block truncate whitespace-nowrap">
                         <span className="font-semibold">{toHm(startMin)}</span> {card.customerName}
                       </span>
                       {endMin - startMin >= 40 && (
-                        <span className="block truncate whitespace-nowrap opacity-80">{card.serviceName}</span>
+                        <span className="relative block truncate whitespace-nowrap opacity-80">{card.serviceName}</span>
                       )}
                       {a.paidAmount !== undefined && endMin - startMin >= 55 && (
-                        <span className="block truncate whitespace-nowrap font-semibold text-ok">✓ {tl.format(a.paidAmount)} TL</span>
+                        <span className="relative block truncate whitespace-nowrap font-semibold text-ok">✓ {tl.format(a.paidAmount)} TL</span>
                       )}
                     </Link>
                   );
@@ -309,7 +342,14 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
           <div className="rounded-xl border border-border bg-card p-4">
             <ManualAppointmentForm
               businessId={business.id}
-              services={business.services}
+              services={business.services.flatMap((svc) => {
+                const profiles = serviceProfiles(svc);
+                if (profiles.length === 1) return [{ value: svc.id, label: `${svc.name} (${svc.durationMinutes} dk)` }];
+                return profiles.map((p) => ({
+                  value: `${svc.id}|${p.index}`,
+                  label: `${svc.name}: ${p.index === 0 ? "kısa, " : p.index === profiles.length - 1 ? "uzun, " : ""}${p.minutes} dk (${formatPattern(p.segments)})`,
+                }));
+              })}
               staff={business.staff}
               defaultDate={today}
               key={staffView?.id ?? "hepsi"}
@@ -449,6 +489,41 @@ function AppointmentDetail({
           </div>
         )}
       </dl>
+
+      {(() => {
+        const service = business.services.find((x) => x.id === a.serviceId);
+        const profiles = service ? serviceProfiles(service) : [];
+        const gaps = waitGaps(a);
+        return (
+          <div className="mt-4 rounded-lg border border-dashed border-border px-3 py-2">
+            <p className="text-xs text-muted">Uzmanın planı</p>
+            <p className="font-mono text-[13px]">
+              {a.busy && a.busy.length > 0
+                ? `${a.busy.length} dolu dilim${gaps.length > 0 ? ` · ${gaps.map((g) => `${toHm(localMinutes(new Date(Date.parse(a.start) + g.offset * 60_000).toISOString(), offset))}'den ${g.minutes} dk bekleme`).join(", ")}` : ""}`
+                : "Baştan sona dolu"}
+              {a.extraServiceIds?.length ? ` · ek: ${a.extraServiceIds.map((id) => business.services.find((x) => x.id === id)?.name ?? id).join(", ")}` : ""}
+            </p>
+            {profiles.length > 1 && (
+              <form action={changeProfileAction} className="mt-2 flex flex-wrap items-end gap-2">
+                <input type="hidden" name="businessId" value={business.id} />
+                <input type="hidden" name="appointmentId" value={a.id} />
+                <input type="hidden" name="back" value={back} />
+                <label className="grid gap-1">
+                  <span className="text-xs text-muted">Süre seçeneği</span>
+                  <select name="profile" defaultValue={a.profile ?? profiles.length - 1} className="rounded-lg border border-border bg-background px-3 py-2">
+                    {profiles.map((p) => (
+                      <option key={p.index} value={p.index}>
+                        {p.index === 0 ? "Kısa" : p.index === profiles.length - 1 ? "Uzun" : "Ara"}: {p.minutes} dk ({formatPattern(p.segments)})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button className="btn btn-line btn-sm">Süreyi değiştir</button>
+              </form>
+            )}
+          </div>
+        );
+      })()}
 
       <form action={setPaidAction} className="mt-4 flex flex-wrap items-end gap-2">
         <input type="hidden" name="businessId" value={business.id} />

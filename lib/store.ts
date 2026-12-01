@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { randomUUID } from "node:crypto";
 import type { Business } from "./business";
+import { fits } from "./schedule";
 import { KeyedQueue } from "./keyed-queue";
 
 // Veri katmanı. DATABASE_URL tanımlıysa Postgres (lib/store-postgres.ts), değilse bellek
@@ -60,11 +61,48 @@ export interface Appointment {
   reviewSentAt?: string; // Ertesi gün Google yorum isteği gönderildi
   lateNoticeAt?: string; // Personel "gecikiyor" mesajı gönderdi
   quotedPrice?: string; // Randevu alınırken müşteriye söylenen fiyat
+  // Uzmanın dolu olduğu dilimler (süre şablonundan). Yoksa start–end boyunca dolu.
+  busy?: { start: string; end: string }[];
+  profile?: number; // Seçilen süre profili (hizmetin profiles dizisindeki sıra)
+  extraServiceIds?: string[]; // Ana hizmetin sonuna eklenen ek hizmetler (model fönü, kesim…)
   paidAmount?: number; // Salonda alınan ücret (TL); aylık cirolar bununla hesaplanır
 }
 
 // Randevu başına bir kez yapılan işler; aynı anda iki istek ikinci kez göndermesin diye işaretlenir.
 export type AppointmentFlag = "review" | "late";
+
+export type BookingRules = { maxConcurrent?: number };
+export type RescheduleChange = {
+  start: string;
+  end: string;
+  staffId?: string;
+  busy?: { start: string; end: string }[];
+  profile?: number;
+  extraServiceIds?: string[];
+};
+
+// Taşınan randevunun dolu dilimleri: yeni plan verilmediyse eskiler aynı farkla kaydırılır.
+export function movedBusy(a: Pick<Appointment, "start" | "busy">, change: RescheduleChange) {
+  if (change.busy) return change.busy;
+  if (!a.busy) return undefined;
+  const delta = Date.parse(change.start) - Date.parse(a.start);
+  const shift = (iso: string) => new Date(Date.parse(iso) + delta).toISOString();
+  return a.busy.map((b) => ({ start: shift(b.start), end: shift(b.end) }));
+}
+
+const busyMs = (busy: { start: string; end: string }[] | undefined, start: string, end: string): [number, number][] =>
+  (busy && busy.length > 0 ? busy : [{ start, end }]).map((b) => [Date.parse(b.start), Date.parse(b.end)]);
+
+export function appointmentFits(existing: Appointment[], candidate: { start: string; end: string; staffId?: string; busy?: { start: string; end: string }[] }, rules?: BookingRules) {
+  return fits({
+    existing: existing.filter((a) => !a.cancelledAt && overlaps(a, candidate)),
+    staffId: candidate.staffId,
+    startMs: Date.parse(candidate.start),
+    endMs: Date.parse(candidate.end),
+    busy: busyMs(candidate.busy, candidate.start, candidate.end),
+    maxConcurrent: rules?.maxConcurrent,
+  });
+}
 
 export type NewAppointment = Omit<
   Appointment,
@@ -181,14 +219,17 @@ export interface Store {
   listAppointmentsForReview(from: string, to: string): Promise<Appointment[]>;
   claimAppointmentFlag(id: string, flag: AppointmentFlag): Promise<boolean>;
   releaseAppointmentFlag(id: string, flag: AppointmentFlag): Promise<void>;
-  // Aynı kaynağa (çalışan veya tek takvim) çakışan randevu varsa kaydetmez ve null döner.
-  // Kontrol ve kayıt tek adımda yapılır; iki müşteri aynı anda aynı saati alamaz.
-  addAppointmentIfFree(input: NewAppointment): Promise<Appointment | null>;
-  // Randevuyu yeni saate/çalışana taşır; çakışırsa null, yoksa/iptalse undefined.
+  // Aynı kaynağın (çalışan veya tek takvim) dolu dilimleri çakışıyorsa ya da salondaki müşteri
+  // sayısı üst sınırı aşacaksa kaydetmez ve null döner (lib/schedule.ts fits). Kontrol ve kayıt
+  // işletme kilidi altında yapılır; iki müşteri aynı anda aynı boşluğu alamaz.
+  addAppointmentIfFree(input: NewAppointment, rules?: BookingRules): Promise<Appointment | null>;
+  // Randevuyu yeni saate/çalışana taşır; çakışırsa null, yoksa/iptalse undefined. busy verilmezse
+  // mevcut dolu dilimler yeni başlangıca kaydırılır.
   rescheduleAppointment(
     businessId: string,
     id: string,
-    change: { start: string; end: string; staffId?: string },
+    change: RescheduleChange,
+    rules?: BookingRules,
   ): Promise<Appointment | null | undefined>;
   // Tekrar denetimi için tutulan mesaj kimliklerinden eskileri siler.
   forgetMessagesBefore(iso: string): Promise<void>;
@@ -381,25 +422,23 @@ export class InMemoryStore implements Store {
     if (a) a[flag === "review" ? "reviewSentAt" : "lateNoticeAt"] = undefined;
   }
 
-  async addAppointmentIfFree(input: NewAppointment) {
-    const clash = this.appointments.some(
-      (a) =>
-        a.businessId === input.businessId && !a.cancelledAt && a.staffId === input.staffId && overlaps(a, input),
-    );
-    if (clash) return null;
+  async addAppointmentIfFree(input: NewAppointment, rules?: BookingRules) {
+    const same = this.appointments.filter((a) => a.businessId === input.businessId);
+    if (!appointmentFits(same, input, rules)) return null;
     const appointment: Appointment = { id: randomUUID(), createdAt: new Date().toISOString(), ...input };
     this.appointments.push(appointment);
     return appointment;
   }
 
-  async rescheduleAppointment(businessId: string, id: string, change: { start: string; end: string; staffId?: string }) {
+  async rescheduleAppointment(businessId: string, id: string, change: RescheduleChange, rules?: BookingRules) {
     const a = this.appointments.find((x) => x.id === id && x.businessId === businessId && !x.cancelledAt);
     if (!a) return undefined;
-    const clash = this.appointments.some(
-      (o) => o !== a && o.businessId === businessId && !o.cancelledAt && o.staffId === change.staffId && overlaps(o, change),
-    );
-    if (clash) return null;
-    Object.assign(a, change);
+    const busy = movedBusy(a, change);
+    const others = this.appointments.filter((o) => o !== a && o.businessId === businessId);
+    if (!appointmentFits(others, { ...change, busy }, rules)) return null;
+    Object.assign(a, { start: change.start, end: change.end, staffId: change.staffId, busy });
+    if (change.profile !== undefined) a.profile = change.profile;
+    if (change.extraServiceIds !== undefined) a.extraServiceIds = change.extraServiceIds;
     return { ...a };
   }
 

@@ -38,17 +38,19 @@ describe("şema geçişi", () => {
     const old = await pg.query<{ source: string }>("select source from appointments");
     expect(old.rows).toEqual([{ source: "assistant" }]);
 
-    const insert = `insert into appointments (id, business_id, customer_name, contact, service_id, staff_id, start_at, end_at, source)
-      values ($1, 'b', 'Veli', 'y', 's', 'm', '2026-10-26T10:00:00+03:00', '2026-10-26T10:30:00+03:00', 'panel')`;
-    await expect(pg.query(insert, ["00000000-0000-0000-0000-0000000000a2"])).rejects.toMatchObject({ code: "23P01" });
-
-    await pg.exec("update appointments set cancelled_at = now()");
-    await pg.query(insert, ["00000000-0000-0000-0000-0000000000a3"]); // iptal sonrası saat boş, sohbet yok
-
+    // Çakışma denetimi artık uygulamada (işletme kilidi + uzmanın dolu dilimleri); eski aralık
+    // kısıtı kalkar, yeni sütunlar eklenir.
     const constraints = await pg.query<{ conname: string }>(
       "select conname from pg_constraint where conname like 'appointments_no_overlap%'",
     );
-    expect(constraints.rows.map((r) => r.conname)).toEqual(["appointments_no_overlap_active"]);
+    expect(constraints.rows).toEqual([]);
+    await pg.query(
+      `insert into appointments (id, business_id, customer_name, contact, service_id, staff_id, start_at, end_at, source, busy, profile)
+       values ($1, 'b', 'Veli', 'y', 's', 'm', '2026-10-26T10:00:00+03:00', '2026-10-26T11:30:00+03:00', 'panel', $2::jsonb, 0)`,
+      ["00000000-0000-0000-0000-0000000000a2", JSON.stringify([{ start: "2026-10-26T07:00:00.000Z", end: "2026-10-26T07:30:00.000Z" }])],
+    );
+    const added = await pg.query<{ profile: number }>("select profile from appointments where customer_name = 'Veli'");
+    expect(added.rows).toEqual([{ profile: 0 }]);
     await pg.close();
   }, 30_000); // Gömülü Postgres'in açılışı birkaç saniye sürüyor
 });

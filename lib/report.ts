@@ -48,6 +48,15 @@ export function effectivePrice(quoted: string | undefined): string | undefined {
   return discounted.includes(":") ? discounted.split(":").at(-1) : discounted;
 }
 
+// Söylenen fiyat ek hizmetlerle birlikte olabilir ("Dip boya: 3.000 TL + Fön: 800 TL"): parçaların
+// en düşük tutarları toplanır. Hiçbir parçada tutar yoksa undefined.
+export function quotedMinimum(quoted: string | undefined): number | undefined {
+  if (!quoted) return undefined;
+  const parts = quoted.split(" + ").map((p) => minimumPrice(effectivePrice(p)));
+  if (parts.every((p) => p === undefined)) return undefined;
+  return parts.reduce<number>((sum, p) => sum + (p ?? 0), 0);
+}
+
 // "900–1.200 TL" -> 900, "450 TL" -> 450, "Muayene sonrası belirlenir" -> undefined.
 export function minimumPrice(priceInfo: string | undefined): number | undefined {
   const match = priceInfo?.match(/\d[\d.]*/);
@@ -115,8 +124,7 @@ export function buildPilotReport(input: {
   let priced = 0;
   for (const a of byAssistant) {
     // Salonda alınan ücret girildiyse o; yoksa müşteriye söylenen (ön) fiyat; o da yoksa liste fiyatı.
-    const price =
-      a.paidAmount ?? minimumPrice(effectivePrice(a.quotedPrice)) ?? minimumPrice(listPriceFor(business, a.serviceId, a.staffId));
+    const price = a.paidAmount ?? quotedMinimum(a.quotedPrice) ?? minimumPrice(listPriceFor(business, a.serviceId, a.staffId));
     if (price !== undefined) {
       amount += price;
       priced++;

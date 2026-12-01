@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import type { Business, Service, Staff, Weekday, WorkingHours } from "@/lib/business";
 import { slugify } from "@/lib/business-schema";
 import { applyDiscount, describePrice, normalizePriceText } from "@/lib/price-text";
+import { parsePattern, totalMinutes } from "@/lib/schedule";
 import { mergeServices, type ExtractedService } from "@/lib/service-merge";
 import { saveBusinessSettings, type SettingsState } from "../actions";
 import { PriceListImport } from "./price-list-import";
@@ -83,7 +84,10 @@ export function SettingsForm({ initial }: { initial: Business }) {
     const originalServiceIds = new Set(initial.services.map((s) => s.id));
     const serviceIdMap = new Map<string, string>();
     const takenServices = new Set(b.services.filter((s) => originalServiceIds.has(s.id)).map((s) => s.id));
-    const services = b.services.map((s) => {
+    const services = b.services.map((raw) => {
+      // Şablon kutusundaki boş parçalar ("D30 / ") atılır; hiç kalmazsa şablon yok.
+      const profiles = (raw.profiles ?? []).map((p) => p.trim()).filter(Boolean);
+      const s = { ...raw, profiles: profiles.length > 0 ? profiles : undefined };
       if (originalServiceIds.has(s.id) || !s.name.trim()) return s;
       const id = slugify(s.name, takenServices);
       takenServices.add(id);
@@ -143,6 +147,18 @@ export function SettingsForm({ initial }: { initial: Business }) {
             <span className="mt-1 block text-[13px] text-muted">
               Asistan bir müşteriyi size bıraktığında bu numaraya kısa bir WhatsApp mesajı gelir.
             </span>
+          </Field>
+          <Field label="Salonda aynı anda en fazla müşteri (boş: sınır yok)">
+            <input
+              className={input}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={100}
+              value={b.maxConcurrentCustomers ?? ""}
+              onChange={(e) => update({ maxConcurrentCustomers: e.target.value ? Math.max(1, Math.round(Number(e.target.value))) : undefined })}
+            />
+            <span className="mt-1 block text-[13px] text-muted">Boya bekleyen müşteriler de sayılır; dolu saatlere asistan randevu vermez.</span>
           </Field>
           <Field label="Yanıt verilen diller (virgülle)">
             <input
@@ -271,6 +287,7 @@ export function SettingsForm({ initial }: { initial: Business }) {
                   aria-label="Süre (dakika)"
                   title={estimated.has(s.id) ? "Tahmini süre, kontrol edin" : undefined}
                   value={s.durationMinutes}
+                  disabled={(s.profiles ?? []).some((p) => !!parsePattern(p))}
                   onChange={(e) => {
                     setService(i, { durationMinutes: Number(e.target.value) });
                     setEstimated((prev) => {
@@ -298,6 +315,23 @@ export function SettingsForm({ initial }: { initial: Business }) {
                 value={s.description}
                 onChange={(e) => setService(i, { description: e.target.value })}
               />
+              <div className="sm:col-span-4">
+                <input
+                  className={`${input} w-full font-mono text-[13px]`}
+                  placeholder="Süre şablonu (isteğe bağlı): D30 A30 D30 · kısa ve uzun için: D35 A20 D35 / D50 A20 D50"
+                  aria-label="Süre şablonu"
+                  value={(s.profiles ?? []).join(" / ")}
+                  onChange={(e) => {
+                    const profiles = e.target.value.split("/").map((p) => p.trimStart());
+                    const valid = profiles.map((p) => parsePattern(p)).filter((p): p is NonNullable<typeof p> => !!p);
+                    setService(i, {
+                      profiles: e.target.value.trim() ? profiles : undefined,
+                      ...(valid.length > 0 ? { durationMinutes: Math.max(...valid.map(totalMinutes)) } : {}),
+                    });
+                  }}
+                />
+                <ProfilePreview profiles={s.profiles} />
+              </div>
             </div>
           ))}
           <button type="button" className={smallButton} onClick={addService}>
@@ -471,6 +505,20 @@ export function SettingsForm({ initial }: { initial: Business }) {
         />
       </Section>
 
+      <Section
+        title="Konuşma, satış ve süre kuralları"
+        hint="Asistanın sizin gibi yazması için: yaklaşımınız, hazır mesajlarınız, süreyi belirleyen sorular. Fiyat ve saatler yine yukarıdaki listeden gelir."
+      >
+        <textarea
+          className={`${input} w-full font-mono text-[13px]`}
+          rows={14}
+          maxLength={12000}
+          value={b.playbook ?? ""}
+          onChange={(e) => update({ playbook: e.target.value })}
+        />
+        <p className="mt-1 text-right text-[12px] text-muted">{(b.playbook ?? "").length} / 12.000</p>
+      </Section>
+
       <div className="sticky bottom-0 -mx-4 border-t border-border bg-background px-4 py-3 sm:mx-0 sm:rounded-xl sm:border">
         {state && (
           <div className={`mb-2 text-sm ${state.ok ? "text-ok" : "text-danger"}`} role="status">
@@ -493,6 +541,29 @@ export function SettingsForm({ initial }: { initial: Business }) {
         </button>
       </div>
     </form>
+  );
+}
+
+// Süre şablonunun önizlemesi: her profilin toplam süresi ve uzmanın boşta kaldığı süre.
+function ProfilePreview({ profiles }: { profiles?: string[] }) {
+  const list = (profiles ?? []).map((p) => p.trim()).filter(Boolean);
+  if (list.length === 0) {
+    return <p className="mt-1 text-[12px] text-muted">Şablon yoksa uzman süre boyunca dolu sayılır. D: uzman meşgul, A: müşteri bekliyor (araya randevu alınabilir).</p>;
+  }
+  return (
+    <ul className="mt-1 text-[12px]">
+      {list.map((p, i) => {
+        const seg = parsePattern(p);
+        if (!seg) return <li key={i} className="text-danger">&ldquo;{p}&rdquo; geçersiz: D ve A ile dakika yazın, D ile başlayıp D ile bitsin (ör. D30 A30 D30).</li>;
+        const free = seg.filter((x) => !x.busy).reduce((t, x) => t + x.minutes, 0);
+        const label = list.length > 1 ? (i === 0 ? "Kısa" : i === list.length - 1 ? "Uzun" : "Ara") : "Süre";
+        return (
+          <li key={i} className="text-muted">
+            {label}: {totalMinutes(seg)} dk{free > 0 ? ` · ${free} dk bekleme (araya randevu alınabilir)` : " · baştan sona dolu"}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

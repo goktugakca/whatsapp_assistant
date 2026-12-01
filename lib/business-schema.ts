@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Business } from "./business";
+import { formatPattern, parsePattern, totalMinutes } from "./schedule";
 
 // Panelden kaydedilen işletme ayarlarının doğrulaması. Asistan bu bilgilerle randevu
 // verdiği için tutarsız ayar (kapanış açılıştan önce, olmayan hizmet vb.) kaydedilmez.
@@ -35,6 +36,10 @@ export const businessSchema = z
           description: text(300),
           durationMinutes: z.number().int().min(5, "Süre en az 5 dakika").max(600, "Süre en fazla 600 dakika"),
           priceInfo: text(120),
+          profiles: z
+            .array(z.string().trim().max(80).refine((p) => { const seg = parsePattern(p); return !!seg && totalMinutes(seg) <= 600; }, { message: "Süre şablonu geçersiz (ör. D30 A30 D30; D ile başlayıp D ile bitmeli)" }))
+            .max(4, "En fazla 4 süre şablonu")
+            .optional(),
         }),
       )
       .min(1, "En az bir hizmet gerekli")
@@ -70,6 +75,8 @@ export const businessSchema = z
       })
       .optional(),
     welcomeNotice: text(1000).optional(),
+    maxConcurrentCustomers: z.number().int().min(1).max(100).optional(),
+    playbook: text(12000).optional(),
     googleReviewUrl: z.union([z.url("Google yorum bağlantısı geçerli bir adres olmalı"), z.literal("")]).optional(),
   })
   .superRefine((b, ctx) => {
@@ -118,7 +125,14 @@ export function validateBusiness(input: unknown): BusinessValidation {
   if (offGrid.length > 0) {
     return { ok: false, errors: [`Açılış saatleri randevu aralığına (${step} dk) uymalı: ${[...new Set(offGrid.map((h) => h.open))].join(", ")}`] };
   }
-  const { mapsUrl, notifyPhone, campaign, googleReviewUrl, welcomeNotice, ...rest } = result.data;
+  const { mapsUrl, notifyPhone, campaign, googleReviewUrl, welcomeNotice, playbook, ...rest } = result.data;
+  // Şablonlu hizmetin süresi en uzun şablondur; boş şablon listesi saklanmaz.
+  rest.services = rest.services.map(({ profiles, ...service }) => {
+    const valid = (profiles ?? []).filter(Boolean);
+    if (valid.length === 0) return service;
+    const longest = Math.max(...valid.map((p) => totalMinutes(parsePattern(p)!)));
+    return { ...service, profiles: valid.map((p) => formatPattern(parsePattern(p)!)), durationMinutes: longest };
+  });
   return {
     ok: true,
     business: {
@@ -128,6 +142,7 @@ export function validateBusiness(input: unknown): BusinessValidation {
       ...(campaign && campaign.percent > 0 ? { campaign: { percent: campaign.percent, ...(campaign.until ? { until: campaign.until } : {}) } } : {}),
       ...(googleReviewUrl ? { googleReviewUrl } : {}),
       ...(welcomeNotice ? { welcomeNotice } : {}),
+      ...(playbook ? { playbook } : {}),
     } as Business,
   };
 }

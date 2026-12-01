@@ -9,7 +9,8 @@ const input =
 // Telefonla / yüz yüze gelen randevular için.
 export function ManualAppointmentForm(props: {
   businessId: string;
-  services: { id: string; name: string; durationMinutes: number }[];
+  // Süre şablonu birden fazla olan hizmet her profil için ayrı satır: değer "hizmet|profil".
+  services: { value: string; label: string }[];
   staff: { id: string; name: string }[];
   defaultDate: string;
   defaultStaffId?: string; // Takvimde seçili çalışan
@@ -31,8 +32,8 @@ export function ManualAppointmentForm(props: {
         <span className="text-xs text-muted">Hizmet</span>
         <select name="serviceId" defaultValue={v.serviceId} className={input}>
           {props.services.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.durationMinutes} dk)
+            <option key={s.value} value={s.value}>
+              {s.label}
             </option>
           ))}
         </select>
