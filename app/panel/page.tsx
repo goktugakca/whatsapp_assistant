@@ -5,7 +5,7 @@ import { getStore, type Channel, type Conversation } from "@/lib/store";
 import { verticals } from "@/lib/verticals";
 import { resolvePanelBusiness } from "@/lib/dal";
 import { PanelHeader } from "./panel-header";
-import { blockConversation, resumeAssistant, sendStaffReply } from "./actions";
+import { blockConversation, resumeAssistant, sendLateNoticeAction, sendStaffReply } from "./actions";
 import { ConfirmButton, ScrollToBottom } from "./ui";
 
 export const metadata = { title: "Panel · Sırada" };
@@ -24,9 +24,15 @@ function fmt(iso: string) {
   return timeFmt.format(new Date(iso));
 }
 
+// "Gecikiyor" düğmesi randevu saati geldikten sonra 3 saat boyunca görünür.
+function lateNoticeAllowed(start: string, nowMs: number): boolean {
+  const startMs = Date.parse(start);
+  return startMs <= nowMs && nowMs - startMs < 3 * 60 * 60_000;
+}
+
 export default async function PanelPage(props: PageProps<"/panel">) {
   await connection(); // Her istekte güncel veri
-  const { isletme, kanal } = await props.searchParams;
+  const { isletme, kanal, bildirim } = await props.searchParams;
   const store = await getStore();
   const nowMs = new Date().getTime();
   const { session, businessId } = await resolvePanelBusiness(isletme);
@@ -94,6 +100,12 @@ export default async function PanelPage(props: PageProps<"/panel">) {
         </dl>
       </header>
 
+      {typeof bildirim === "string" && bildirim && (
+        <p role="status" className="mt-6 rounded-lg border border-border bg-bubble-out px-4 py-2 text-sm">
+          {bildirim.slice(0, 400)}
+        </p>
+      )}
+
       <section className="mt-8">
         <h2 className="text-lg font-semibold">Randevular</h2>
         {appointments.length === 0 ? (
@@ -108,6 +120,9 @@ export default async function PanelPage(props: PageProps<"/panel">) {
                   <th className="px-4 py-2 font-medium">Hizmet</th>
                   {hasStaff && <th className="px-4 py-2 font-medium">Çalışan</th>}
                   <th className="hidden px-4 py-2 font-medium sm:table-cell">İletişim</th>
+                  <th className="px-4 py-2 font-medium">
+                    <span className="sr-only">İşlem</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -121,6 +136,22 @@ export default async function PanelPage(props: PageProps<"/panel">) {
                     <td className="px-4 py-2">{serviceName(a.serviceId)}</td>
                     {hasStaff && <td className="px-4 py-2">{staffName(a.staffId)}</td>}
                     <td className="hidden px-4 py-2 font-mono text-xs sm:table-cell">{a.contact}</td>
+                    <td className="px-4 py-2 text-right whitespace-nowrap">
+                      {a.lateNoticeAt ? (
+                        <span className="text-xs text-muted">Gecikme mesajı gitti</span>
+                      ) : lateNoticeAllowed(a.start, nowMs) ? (
+                        <form action={sendLateNoticeAction}>
+                          <input type="hidden" name="businessId" value={business.id} />
+                          <input type="hidden" name="appointmentId" value={a.id} />
+                          <ConfirmButton
+                            message={`${a.customerName} kişisine "Sizi bekliyoruz, yolda mısınız?" mesajı gönderilsin mi?`}
+                            className="btn btn-line btn-sm"
+                          >
+                            Gecikiyor
+                          </ConfirmButton>
+                        </form>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,4 +1,4 @@
-import { photoQuotePolicy, type Business } from "../business";
+import { activeCampaign, photoQuotePolicy, withCampaign, type Business } from "../business";
 import { glossaryText } from "../glossary";
 import { verticals } from "../verticals";
 
@@ -11,7 +11,7 @@ export function buildSystemPrompt(business: Business, style: { customerText: str
     hours.map((h) => `${days[h.day]} ${h.open}–${h.close}`).join(", ");
 
   const services = business.services
-    .map((s) => `- [${s.id}] ${s.name} (${s.durationMinutes} dk): ${s.description} Fiyat: ${s.priceInfo}`)
+    .map((s) => `- [${s.id}] ${s.name} (${s.durationMinutes} dk): ${s.description} Fiyat: ${s.priceInfo ? withCampaign(business, s.priceInfo) : ""}`)
     .join("\n");
   const staff = business.staff
     .map((p) => {
@@ -19,7 +19,7 @@ export function buildSystemPrompt(business: Business, style: { customerText: str
       const hours = p.workingHours ? ` Çalışma saatleri: ${formatHours(p.workingHours)}.` : "";
       const prices = Object.entries(p.prices ?? {})
         .filter(([id, price]) => price.trim() && p.serviceIds.includes(id))
-        .map(([id, price]) => `${business.services.find((s) => s.id === id)?.name ?? id} ${price.trim()}`)
+        .map(([id, price]) => `${business.services.find((s) => s.id === id)?.name ?? id} ${withCampaign(business, price.trim())}`)
         .join(", ");
       return `- [${p.id}] ${p.name}: ${names}.${hours}${prices ? ` Kendi fiyatları: ${prices}.` : ""}`;
     })
@@ -27,6 +27,10 @@ export function buildSystemPrompt(business: Business, style: { customerText: str
   const faq = business.faq.map((f) => `S: ${f.q}\nC: ${f.a}`).join("\n\n");
   const rules = [...vertical.rules, ...business.policies].map((p) => `- ${p}`).join("\n");
 
+  const campaign = activeCampaign(business);
+  const campaignNote = campaign
+    ? `\n\nKAMPANYA: Şu an tüm hizmetlerde %${campaign.percent} indirim var${campaign.until ? ` (${campaign.until} tarihine kadar)` : ""}. Aşağıdaki fiyatlar indirimli tutarı da içeriyor; fiyat söylerken eski ve indirimli fiyatı birlikte söyle (ör. "1.000 TL yerine kampanyayla 800 TL"). Başka indirim veya pazarlık sözü verme.`
+    : "";
   const noServices =
     business.services.length === 0
       ? `\n\nÖNEMLİ: İşletmenin hizmet ve fiyat listesi henüz girilmedi. Fiyat, hizmet veya randevu sorulursa uydurma; bilgilerin kısa süre içinde paylaşılacağını söyle ve handoff_to_human kullan (neden: "Hizmet listesi henüz girilmedi").`
@@ -50,7 +54,7 @@ Sektör sözlüğü (müşteriler aynı işlemi farklı adlarla sorar; bu liste 
 ${glossaryText(business.type)}
 
 İşletmeye özel kurallar:
-${rules || "- (yok)"}${noServices}${
+${rules || "- (yok)"}${campaignNote}${noServices}${
     style.length > 0
       ? `
 

@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { freeSlots, SINGLE_RESOURCE, type Slot } from "../availability";
-import { photoQuotePolicy, priceFor, type Business } from "../business";
+import { photoQuotePolicy, priceFor, withCampaign, type Business } from "../business";
 import { containsProfanity } from "../profanity";
 import { formatRange, loadExampleImages, MIN_EXAMPLES, pickExamples, quoteFromExamples, type ParseQuote } from "../photo-quote";
 import type { Conversation, Lead, Store } from "../store";
@@ -239,7 +239,7 @@ export function calendarIdFor(businessId: string, channel: Conversation["channel
 
 export async function executeTool(name: string, rawInput: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   const input = decodeUnicodeEscapes(rawInput);
-  const { business, conversation, store } = ctx;
+  const { business, conversation, store, now } = ctx;
   const calendarId = calendarIdFor(business.id, conversation.channel);
   const staffName = (id: string) => business.staff.find((s) => s.id === id)?.name;
 
@@ -258,7 +258,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
             business.staff.length > 0
               ? {
                   start: s.start,
-                  staff: s.staffIds.map((id) => ({ id, name: staffName(id), price: priceFor(business, service.id, id) })),
+                  staff: s.staffIds.map((id) => ({ id, name: staffName(id), price: priceFor(business, service.id, id, now) })),
                 }
               : { start: s.start },
           ),
@@ -319,7 +319,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
           start: args.start,
           service: service.name,
           staff: appointment.staffId ? staffName(appointment.staffId) : undefined,
-          price: priceFor(business, service.id, appointment.staffId),
+          price: priceFor(business, service.id, appointment.staffId, now),
           // "Fark etmez" denip randevu belirli bir ustaya düşünce fiyat o ustanınkidir.
           note:
             args.staff_id === ANY && appointment.staffId && business.staff.some((s) => s.prices?.[service.id])
@@ -398,7 +398,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
           start: moved.start,
           service: service.name,
           staff: moved.staffId ? staffName(moved.staffId) : undefined,
-          price: priceFor(business, service.id, moved.staffId),
+          price: priceFor(business, service.id, moved.staffId, now),
         }),
       };
     }
@@ -447,7 +447,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
       return {
         content: JSON.stringify({
           service: quote.service,
-          price: formatRange(quote.priceMin, quote.priceMax),
+          price: withCampaign(business, formatRange(quote.priceMin, quote.priceMax), now),
           confidence: quote.matchQuality,
           note: quote.note,
           reminder: "Bunu ön fiyat olarak söyle; kesin fiyat salonda belirlenir.",

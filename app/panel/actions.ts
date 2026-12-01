@@ -10,6 +10,7 @@ import { validateBusiness } from "@/lib/business-schema";
 import { assertBusinessAccess } from "@/lib/dal";
 import { normalizePhone } from "@/lib/phone";
 import { fetchPageText } from "@/lib/fetch-page";
+import { sendLateNotice } from "@/lib/followups";
 import { extractServicesFromImages, extractServicesFromText, IMAGE_TYPES, MAX_IMAGES, type ImageType } from "@/lib/price-list-import";
 import type { ExtractedService } from "@/lib/service-merge";
 import { getStore, type Conversation, type Store } from "@/lib/store";
@@ -276,6 +277,18 @@ export async function cancelAppointmentAction(formData: FormData) {
   // Takvim sayfası "iptal edildi" mesajıyla aynı haftaya döner (sadece panel içi adres).
   const back = String(formData.get("back") ?? "");
   if (back.startsWith("/panel/")) redirect(back);
+}
+
+// Personel "Gecikiyor" dediğinde müşteriye "yolda mısınız?" mesajı gider (randevu başına bir kez).
+// Sonuç panelin üstünde gösterilir.
+export async function sendLateNoticeAction(formData: FormData) {
+  const businessId = z.string().parse(formData.get("businessId"));
+  await assertBusinessAccess(businessId);
+  const appointmentId = z.string().parse(formData.get("appointmentId"));
+  const result = await sendLateNotice({ store: await getStore(), businessId, appointmentId });
+  revalidatePath("/panel", "layout");
+  const notice = result.ok ? "Gecikme mesajı müşteriye gönderildi." : `Gecikme mesajı gönderilemedi: ${result.message}`;
+  redirect(`/panel?isletme=${encodeURIComponent(businessId)}&bildirim=${encodeURIComponent(notice)}`);
 }
 
 // Instagram bağlantısını kaldırır: anahtar silinir, mesajlar artık işlenmez. Geçmiş konuşmalar kalır.

@@ -63,6 +63,13 @@ export const businessSchema = z
       .max(30)
       .refine((v) => !v || /^\+?[\d\s()-]{10,20}$/.test(v), { message: "Bildirim numarası geçerli bir telefon olmalı" })
       .optional(),
+    campaign: z
+      .object({
+        percent: z.number().int("İndirim oranı tam sayı olmalı").min(0).max(90, "İndirim oranı en fazla %90 olabilir"),
+        until: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Kampanya bitişi YYYY-AA-GG olmalı"), z.literal("")]).optional(),
+      })
+      .optional(),
+    googleReviewUrl: z.union([z.url("Google yorum bağlantısı geçerli bir adres olmalı"), z.literal("")]).optional(),
   })
   .superRefine((b, ctx) => {
     const serviceIds = new Set(b.services.map((s) => s.id));
@@ -110,8 +117,17 @@ export function validateBusiness(input: unknown): BusinessValidation {
   if (offGrid.length > 0) {
     return { ok: false, errors: [`Açılış saatleri randevu aralığına (${step} dk) uymalı: ${[...new Set(offGrid.map((h) => h.open))].join(", ")}`] };
   }
-  const { mapsUrl, notifyPhone, ...rest } = result.data;
-  return { ok: true, business: { ...rest, ...(mapsUrl ? { mapsUrl } : {}), ...(notifyPhone ? { notifyPhone } : {}) } as Business };
+  const { mapsUrl, notifyPhone, campaign, googleReviewUrl, ...rest } = result.data;
+  return {
+    ok: true,
+    business: {
+      ...rest,
+      ...(mapsUrl ? { mapsUrl } : {}),
+      ...(notifyPhone ? { notifyPhone } : {}),
+      ...(campaign && campaign.percent > 0 ? { campaign: { percent: campaign.percent, ...(campaign.until ? { until: campaign.until } : {}) } } : {}),
+      ...(googleReviewUrl ? { googleReviewUrl } : {}),
+    } as Business,
+  };
 }
 
 // Hizmet veya çalışan adından kalıcı kimlik üretir (ör. "Saç + sakal" -> "sac-sakal").

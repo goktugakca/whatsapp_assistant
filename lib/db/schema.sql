@@ -46,6 +46,9 @@ alter table appointments add column if not exists cancelled_at timestamptz;
 alter table appointments add column if not exists reminder_sent_at timestamptz;
 -- Randevunun alındığı kanal (whatsapp/instagram/demo); panelden eklenenlerde boş.
 alter table appointments add column if not exists channel text;
+-- Randevunun ertesi günü gönderilen Google yorum isteği ve personelin gönderdiği gecikme mesajı.
+alter table appointments add column if not exists review_sent_at timestamptz;
+alter table appointments add column if not exists late_notice_at timestamptz;
 
 -- Aynı işletmede aynı kaynağa zaman aralığı çakışan iki aktif randevu olamaz. İptal edilen
 -- randevu saati boşaltır. (Eski, iptali hesaba katmayan kısıt kaldırılır.)

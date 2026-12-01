@@ -172,6 +172,26 @@ describe.each(implementations)("%s", (_name, create) => {
     expect(await store.claimReminder(b!.id)).toBe(false); // iptal edilmiş
   });
 
+    it("yorum isteğini ve gecikme mesajını randevu başına bir kez işaretler", async () => {
+    const c = await conversation();
+    const a = await store.addAppointmentIfFree(appointment(c.id));
+    const from = "2026-10-26T00:00:00Z";
+    const to = "2026-10-27T00:00:00Z";
+    expect((await store.listAppointmentsForReview(from, to)).map((x) => x.id)).toEqual([a!.id]);
+
+    const claims = await Promise.all([store.claimAppointmentFlag(a!.id, "review"), store.claimAppointmentFlag(a!.id, "review")]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    expect(await store.listAppointmentsForReview(from, to)).toEqual([]);
+    expect((await store.getAppointment(a!.id))?.reviewSentAt).toBeDefined();
+
+    // İki işaret birbirinden bağımsız.
+    expect(await store.claimAppointmentFlag(a!.id, "late")).toBe(true);
+    expect((await store.getAppointment(a!.id))?.lateNoticeAt).toBeDefined();
+    await store.releaseAppointmentFlag(a!.id, "late");
+    expect((await store.getAppointment(a!.id))?.lateNoticeAt).toBeUndefined();
+    expect((await store.getAppointment(a!.id))?.reviewSentAt).toBeDefined();
+  });
+
     it("panel kullanıcılarını oluşturur, kullanıcı adını tekil tutar, bulur ve siler", async () => {
     const created = await store.createPanelUser({ username: "ali", passwordHash: "h", businessId: "demo-berber" });
     expect(created).toMatchObject({ username: "ali", businessId: "demo-berber" });

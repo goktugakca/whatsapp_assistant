@@ -52,9 +52,14 @@ export interface Appointment {
   createdAt: string;
   cancelledAt?: string;
   reminderSentAt?: string;
+  reviewSentAt?: string; // Ertesi gün Google yorum isteği gönderildi
+  lateNoticeAt?: string; // Personel "gecikiyor" mesajı gönderdi
 }
 
-export type NewAppointment = Omit<Appointment, "id" | "createdAt" | "cancelledAt" | "reminderSentAt">;
+// Randevu başına bir kez yapılan işler; aynı anda iki istek ikinci kez göndermesin diye işaretlenir.
+export type AppointmentFlag = "review" | "late";
+
+export type NewAppointment = Omit<Appointment, "id" | "createdAt" | "cancelledAt" | "reminderSentAt" | "reviewSentAt" | "lateNoticeAt">;
 
 export interface WaitlistEntry {
   id: string;
@@ -158,6 +163,10 @@ export interface Store {
   // görev aynı müşteriye iki kez yazmaz. Gönderim başarısız olursa releaseReminder ile geri alınır.
   claimReminder(id: string): Promise<boolean>;
   releaseReminder(id: string): Promise<void>;
+  // Başlangıcı aralıkta olan, iptal edilmemiş ve yorum isteği gönderilmemiş randevular.
+  listAppointmentsForReview(from: string, to: string): Promise<Appointment[]>;
+  claimAppointmentFlag(id: string, flag: AppointmentFlag): Promise<boolean>;
+  releaseAppointmentFlag(id: string, flag: AppointmentFlag): Promise<void>;
   // Aynı kaynağa (çalışan veya tek takvim) çakışan randevu varsa kaydetmez ve null döner.
   // Kontrol ve kayıt tek adımda yapılır; iki müşteri aynı anda aynı saati alamaz.
   addAppointmentIfFree(input: NewAppointment): Promise<Appointment | null>;
@@ -322,6 +331,26 @@ export class InMemoryStore implements Store {
   async releaseReminder(id: string) {
     const a = this.appointments.find((x) => x.id === id);
     if (a) a.reminderSentAt = undefined;
+  }
+
+  async listAppointmentsForReview(from: string, to: string) {
+    const [f, t] = [Date.parse(from), Date.parse(to)];
+    return this.appointments
+      .filter((a) => !a.cancelledAt && !a.reviewSentAt && Date.parse(a.start) >= f && Date.parse(a.start) < t)
+      .map((a) => ({ ...a }));
+  }
+
+  async claimAppointmentFlag(id: string, flag: AppointmentFlag) {
+    const a = this.appointments.find((x) => x.id === id);
+    const field = flag === "review" ? "reviewSentAt" : "lateNoticeAt";
+    if (!a || a[field] || a.cancelledAt) return false;
+    a[field] = new Date().toISOString();
+    return true;
+  }
+
+  async releaseAppointmentFlag(id: string, flag: AppointmentFlag) {
+    const a = this.appointments.find((x) => x.id === id);
+    if (a) a[flag === "review" ? "reviewSentAt" : "lateNoticeAt"] = undefined;
   }
 
   async addAppointmentIfFree(input: NewAppointment) {

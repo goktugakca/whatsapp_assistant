@@ -7,6 +7,7 @@ import type {
   NewStyleExample,
   StyleExample,
   Appointment,
+  AppointmentFlag,
   Media,
   NewAppointment,
   NewPriceExample,
@@ -101,6 +102,9 @@ function toConversation(r: Row): Conversation {
   };
 }
 
+// Sütun adı sabit listeden gelir (kullanıcı girdisi değil).
+const FLAG_COLUMN: Record<AppointmentFlag, string> = { review: "review_sent_at", late: "late_notice_at" };
+
 function toAppointment(r: Row): Appointment {
   return {
     id: String(r.id),
@@ -117,6 +121,8 @@ function toAppointment(r: Row): Appointment {
     createdAt: iso(r.created_at),
     cancelledAt: r.cancelled_at ? iso(r.cancelled_at) : undefined,
     reminderSentAt: r.reminder_sent_at ? iso(r.reminder_sent_at) : undefined,
+    reviewSentAt: r.review_sent_at ? iso(r.review_sent_at) : undefined,
+    lateNoticeAt: r.late_notice_at ? iso(r.late_notice_at) : undefined,
   };
 }
 
@@ -254,6 +260,32 @@ export class PostgresStore implements Store {
 
   async releaseReminder(id: string) {
     await this.db.query("update appointments set reminder_sent_at = null where id = $1", [id]);
+  }
+
+  async listAppointmentsForReview(from: string, to: string) {
+    const rows = await this.db.query<Row>(
+      `select * from appointments
+       where cancelled_at is null and review_sent_at is null and start_at >= $1 and start_at < $2
+       order by start_at`,
+      [from, to],
+    );
+    return rows.map(toAppointment);
+  }
+
+  async claimAppointmentFlag(id: string, flag: AppointmentFlag) {
+    if (!UUID_RE.test(id)) return false;
+    const column = FLAG_COLUMN[flag];
+    const rows = await this.db.query(
+      `update appointments set ${column} = now()
+       where id = $1 and ${column} is null and cancelled_at is null returning id`,
+      [id],
+    );
+    return rows.length === 1;
+  }
+
+  async releaseAppointmentFlag(id: string, flag: AppointmentFlag) {
+    if (!UUID_RE.test(id)) return;
+    await this.db.query(`update appointments set ${FLAG_COLUMN[flag]} = null where id = $1`, [id]);
   }
 
   async addAppointmentIfFree(input: NewAppointment) {

@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import type { Business, Service, Staff, Weekday, WorkingHours } from "@/lib/business";
 import { slugify } from "@/lib/business-schema";
-import { describePrice, normalizePriceText } from "@/lib/price-text";
+import { applyDiscount, describePrice, normalizePriceText } from "@/lib/price-text";
 import { mergeServices, type ExtractedService } from "@/lib/service-merge";
 import { saveBusinessSettings, type SettingsState } from "../actions";
 import { PriceListImport } from "./price-list-import";
@@ -172,6 +172,58 @@ export function SettingsForm({ initial }: { initial: Business }) {
             </select>
           </Field>
         </div>
+      </Section>
+
+      <Section title="Kampanya">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Tüm hizmetlerde indirim (%)">
+            <input
+              className={input}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={90}
+              value={b.campaign?.percent ?? ""}
+              placeholder="Kampanya yok"
+              onChange={(e) => {
+                const percent = Number(e.target.value);
+                update({ campaign: e.target.value && percent > 0 ? { ...b.campaign, percent: Math.min(90, Math.round(percent)) } : undefined });
+              }}
+            />
+          </Field>
+          <Field label="Kampanya bitişi (isteğe bağlı, o gün dahil)">
+            <input
+              className={input}
+              type="date"
+              lang="tr"
+              disabled={!b.campaign}
+              value={b.campaign?.until ?? ""}
+              onChange={(e) => b.campaign && update({ campaign: { ...b.campaign, until: e.target.value || undefined } })}
+            />
+          </Field>
+        </div>
+        <p className="mt-2 text-[13px] text-muted">
+          {b.campaign && b.services.some((x) => /\d/.test(x.priceInfo))
+            ? (() => {
+                const sample = b.services.find((x) => /\d/.test(x.priceInfo))!;
+                return `Asistan böyle söyler: ${sample.name} ${sample.priceInfo} yerine kampanyayla %${b.campaign.percent} indirimli: ${applyDiscount(sample.priceInfo, b.campaign.percent)}. Kampanyayı bitirmek için oranı silin.`;
+              })()
+            : "Oran yazdığınızda asistan tüm fiyatları eski ve indirimli fiyatla birlikte söyler. Boş bırakırsanız kampanya yok."}
+        </p>
+      </Section>
+
+      <Section title="Google yorumu">
+        <Field label="Google yorum bağlantısı (isteğe bağlı)" wide>
+          <input
+            className={input}
+            value={b.googleReviewUrl ?? ""}
+            placeholder="https://g.page/r/.../review"
+            onChange={(e) => update({ googleReviewUrl: e.target.value })}
+          />
+          <span className="mt-1 block text-[13px] text-muted">
+            Girilirse randevunun ertesi günü müşteriye WhatsApp&apos;tan yorum bırakması rica edilir. Bağlantıyı Google İşletme Profili &rarr; &ldquo;Yorum iste&rdquo; bölümünden alabilirsiniz.
+          </span>
+        </Field>
       </Section>
 
       <Section title="Çalışma saatleri">

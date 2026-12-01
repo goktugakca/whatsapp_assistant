@@ -35,3 +35,16 @@ export function describePrice(input: string): PricePreview {
   if (!/\d/.test(s)) return { kind: "text", text: `Rakam yok: asistan aynen "${s}" der.` };
   return { kind: "price", text: `Asistan böyle söyler: ${normalizePriceText(s)}` };
 }
+
+// Fiyat metnindeki tutarları (100 ve üstü) oranda düşürür, 10 TL'ye yuvarlar; metnin geri kalanı
+// aynen kalır: "Kısa 1.500 TL · Uzun 2.500 TL" %20 → "Kısa 1.200 TL · Uzun 2.000 TL".
+export function applyDiscount(price: string, percent: number): string {
+  if (!(percent > 0 && percent < 100)) return price;
+  return price.replace(/\d[\d.,]*/g, (raw) => {
+    if (raw.includes(",") && !/^\d{1,3}(\.\d{3})*$/.test(raw)) return raw;
+    const value = Number(raw.replace(/\./g, ""));
+    if (!Number.isFinite(value) || value < 100) return raw;
+    const cut = Math.round((value * (100 - percent)) / 100 / 10) * 10;
+    return tl.format(cut);
+  });
+}
