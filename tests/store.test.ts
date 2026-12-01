@@ -192,6 +192,24 @@ describe.each(implementations)("%s", (_name, create) => {
     expect((await store.getAppointment(a!.id))?.reviewSentAt).toBeDefined();
   });
 
+    it("ön fiyatı, alınan ücreti ve ticari ileti onayını saklar; konuşmayı oluşturmadan arar", async () => {
+    const c = await conversation();
+    const a = await store.addAppointmentIfFree({ ...appointment(c.id), quotedPrice: "400 TL" });
+    expect(a?.quotedPrice).toBe("400 TL");
+    expect(await store.setAppointmentPaid(key.businessId, a!.id, 1250)).toBe(true);
+    expect((await store.getAppointment(a!.id))?.paidAmount).toBe(1250);
+    expect(await store.setAppointmentPaid("baska-isletme", a!.id, 1)).toBe(false);
+    await store.setAppointmentPaid(key.businessId, a!.id, undefined);
+    expect((await store.getAppointment(a!.id))?.paidAmount).toBeUndefined();
+
+    c.marketingConsent = "yes";
+    c.marketingConsentAt = "2026-10-26T10:00:00.000Z";
+    await store.saveConversation(c);
+    const found = await store.findConversation(key);
+    expect(found).toMatchObject({ id: c.id, marketingConsent: "yes", marketingConsentAt: "2026-10-26T10:00:00.000Z" });
+    expect(await store.findConversation({ ...key, contact: "905000000000" })).toBeUndefined();
+  });
+
     it("panel kullanıcılarını oluşturur, kullanıcı adını tekil tutar, bulur ve siler", async () => {
     const created = await store.createPanelUser({ username: "ali", passwordHash: "h", businessId: "demo-berber" });
     expect(created).toMatchObject({ username: "ali", businessId: "demo-berber" });

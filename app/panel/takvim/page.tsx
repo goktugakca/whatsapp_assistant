@@ -1,15 +1,15 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { connection } from "next/server";
-import { businesses, loadBusiness } from "@/lib/business";
+import { businesses, loadBusiness, priceFor, type Business } from "@/lib/business";
 import { appUrl, toCard } from "@/lib/calendar";
 import { feedToken } from "@/lib/calendar-feed";
-import { getStore, type Appointment } from "@/lib/store";
+import { getStore, type Appointment, type Conversation, type Store } from "@/lib/store";
 import { verticals } from "@/lib/verticals";
 import { isDate, localDate, localMinutes, mondayOf, weekDays, addDays } from "@/lib/week";
 import { resolvePanelBusiness } from "@/lib/dal";
 import { PanelHeader } from "../panel-header";
-import { cancelAppointmentAction } from "../actions";
+import { cancelAppointmentAction, setPaidAction } from "../actions";
 import { ManualAppointmentForm } from "./manual-appointment-form";
 import { ConfirmButton, ScrollToColumn } from "../ui";
 
@@ -32,10 +32,47 @@ const STAFF_COLORS = [
 const toHm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 const dayLabel = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", timeZone: "UTC" });
+const tl = new Intl.NumberFormat("tr-TR");
+const fullDate = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric" });
+// Ücreti alınmış randevu: yeşil çerçeve.
+const PAID_RING = "ring-2 ring-ok";
+const CHANNEL_NAME = { whatsapp: "WhatsApp", instagram: "Instagram", demo: "Demo" } as const;
+
+type CustomerDetail = {
+  visits: number; // iptal edilmemiş geçmiş randevular (bu hariç)
+  lastVisit?: string;
+  upcoming: number;
+  paidTotal: number;
+  consent?: "pending" | "yes" | "no";
+  lead?: Conversation["lead"];
+};
+
+async function customerDetail(store: Store, businessId: string, appointment: Appointment): Promise<CustomerDetail> {
+  const now = Date.now();
+  const all =
+    appointment.contact && appointment.contact !== "—"
+      ? (await store.listAppointments(businessId, {
+          from: new Date(now - 2 * 365 * 86_400_000).toISOString(),
+          to: new Date(now + 365 * 86_400_000).toISOString(),
+        })).filter((a) => a.contact === appointment.contact && !a.cancelledAt && a.id !== appointment.id)
+      : [];
+  const past = all.filter((a) => Date.parse(a.start) < now).sort((a, b) => b.start.localeCompare(a.start));
+  const conversation = appointment.channel
+    ? await store.findConversation({ businessId, channel: appointment.channel, contact: appointment.contact })
+    : await store.findConversation({ businessId, channel: "whatsapp", contact: appointment.contact });
+  return {
+    visits: past.length,
+    lastVisit: past[0]?.start,
+    upcoming: all.length - past.length,
+    paidTotal: all.reduce((sum, a) => sum + (a.paidAmount ?? 0), 0) + (appointment.paidAmount ?? 0),
+    consent: conversation?.marketingConsent,
+    lead: conversation?.lead,
+  };
+}
 
 export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
   await connection();
-  const { isletme, hafta, calisan, mesaj } = await props.searchParams;
+  const { isletme, hafta, calisan, mesaj, randevu } = await props.searchParams;
   const store = await getStore();
   const { session, businessId } = await resolvePanelBusiness(isletme);
   const business = (await loadBusiness(store, businessId)) ?? businesses[0];
@@ -77,6 +114,11 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
   const weekLink = (date: string) => `/panel/takvim?isletme=${business.id}&hafta=${date}${staffParam}`;
   const staffLink = (id: string) => `/panel/takvim?isletme=${business.id}&hafta=${monday}&calisan=${id}`;
   const countFor = (id?: string) => weekAppointments.filter((a) => (id ? a.staffId === id : true)).length;
+  const detailLink = (id: string) => `${weekLink(monday)}&randevu=${id}#randevu-karti`;
+
+  // Seçili randevunun müşteri kartı: müşteri bilgisi, geçmiş ziyaretler, ön fiyat, alınan ücret.
+  const selected = typeof randevu === "string" ? weekAppointments.find((a) => a.id === randevu) : undefined;
+  const detail = selected ? await customerDetail(store, business.id, selected) : undefined;
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
@@ -126,6 +168,16 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
           Randevu iptal edildi; saat yeniden boşa çıktı.
         </p>
       )}
+      {selected && detail && (
+        <AppointmentDetail
+          business={business}
+          appointment={selected}
+          detail={detail}
+          closeHref={weekLink(monday)}
+          back={`${weekLink(monday)}&randevu=${selected.id}`}
+        />
+      )}
+
       <p className="mt-4 text-xs text-muted sm:hidden">Takvimi sağa-sola kaydırarak diğer günleri görebilirsiniz.</p>
       <ScrollToColumn index={days.indexOf(today)} columns={7} className="mt-2 overflow-x-auto rounded-xl border border-border bg-card sm:mt-4">
         <div className="grid min-w-[760px]" style={{ gridTemplateColumns: `56px repeat(7, minmax(0, 1fr))` }}>
@@ -176,10 +228,11 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
                   const card = toCard(business, a);
                   const width = 100 / lanes;
                   return (
-                    <div
+                    <Link
                       key={a.id}
-                      title={`${toHm(startMin)}–${toHm(endMin)} ${card.customerName} · ${card.serviceName}${card.staffName ? ` · ${card.staffName}` : ""}`}
-                      className={`absolute overflow-hidden rounded-md border-l-4 px-1.5 py-0.5 text-[11px] leading-tight ${colorOf(a.staffId)}`}
+                      href={detailLink(a.id)}
+                      title={`${toHm(startMin)}–${toHm(endMin)} ${card.customerName} · ${card.serviceName}${card.staffName ? ` · ${card.staffName}` : ""}${a.paidAmount !== undefined ? ` · ${tl.format(a.paidAmount)} TL alındı` : ""}`}
+                      className={`absolute overflow-hidden rounded-md border-l-4 px-1.5 py-0.5 text-[11px] leading-tight hover:brightness-95 ${colorOf(a.staffId)} ${a.paidAmount !== undefined ? PAID_RING : ""} ${a.id === selected?.id ? "outline-2 outline-offset-1 outline-accent" : ""}`}
                       style={{
                         top: ((startMin - gridStart) / 60) * HOUR_HEIGHT + 1,
                         height: Math.max(((endMin - startMin) / 60) * HOUR_HEIGHT - 2, 18),
@@ -193,7 +246,10 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
                       {endMin - startMin >= 40 && (
                         <span className="block truncate whitespace-nowrap opacity-80">{card.serviceName}</span>
                       )}
-                    </div>
+                      {a.paidAmount !== undefined && endMin - startMin >= 55 && (
+                        <span className="block truncate whitespace-nowrap font-semibold text-ok">✓ {tl.format(a.paidAmount)} TL</span>
+                      )}
+                    </Link>
                   );
                 })}
             </div>
@@ -213,10 +269,13 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
                 return (
                   <li key={a.id} className="flex items-center justify-between gap-3 px-4 py-2">
                     <div>
-                      <p className="font-medium">
+                      <Link href={detailLink(a.id)} className="font-medium underline-offset-2 hover:underline">
                         {DAY_NAMES[days.indexOf(localDate(a.start, offset))]} {toHm(localMinutes(a.start, offset))} ·{" "}
                         {card.customerName}
-                      </p>
+                      </Link>
+                      {a.paidAmount !== undefined && (
+                        <span className="ml-2 rounded bg-ok/15 px-1.5 py-0.5 text-xs font-semibold text-ok">✓ {tl.format(a.paidAmount)} TL alındı</span>
+                      )}
                       <p className="text-xs text-muted">
                         {card.serviceName}
                         {card.staffName ? ` · ${card.staffName}` : ""} · {a.source === "panel" ? "elle eklendi" : a.channel === "instagram" ? "Instagram'dan alındı" : "WhatsApp'tan alındı"}
@@ -307,4 +366,104 @@ function layoutDay(list: Appointment[], offset: string) {
   }
   flush();
   return items;
+}
+
+function AppointmentDetail({
+  business,
+  appointment: a,
+  detail,
+  closeHref,
+  back,
+}: {
+  business: Business;
+  appointment: Appointment;
+  detail: CustomerDetail;
+  closeHref: string;
+  back: string;
+}) {
+  const card = toCard(business, a);
+  const offset = business.utcOffset;
+  const phone = a.channel !== "instagram" && /^\d{10,15}$/.test(a.contact) ? a.contact : undefined;
+  const quoted = a.quotedPrice ?? priceFor(business, a.serviceId, a.staffId);
+  const consentText =
+    detail.consent === "yes" ? "Verdi" : detail.consent === "no" ? "Vermedi" : detail.consent === "pending" ? "Soruldu, yanıt yok" : "Sorulmadı";
+  const paid = a.paidAmount !== undefined;
+  return (
+    <section
+      id="randevu-karti"
+      className={`mt-4 rounded-xl border bg-card p-4 text-sm sm:p-5 ${paid ? "border-ok ring-2 ring-ok/40" : "border-border"}`}
+      aria-label="Randevu kartı"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">{card.customerName}</h2>
+          <p className="text-muted">
+            {fullDate.format(new Date(a.start))} {toHm(localMinutes(a.start, offset))}–{toHm(localMinutes(a.end, offset))} · {card.serviceName}
+            {card.staffName ? ` · ${card.staffName}` : ""}
+          </p>
+        </div>
+        <Link href={closeHref} className="btn btn-line btn-sm">
+          Kapat
+        </Link>
+      </div>
+
+      {paid && (
+        <p className="mt-3 rounded-lg bg-ok/15 px-3 py-2 text-base font-semibold text-ok">✓ Ücret alındı: {tl.format(a.paidAmount!)} TL</p>
+      )}
+
+      <dl className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        <div>
+          <dt className="text-xs text-muted">Telefon / hesap</dt>
+          <dd>{phone ? <a href={`tel:+${phone}`} className="font-mono underline">+{phone}</a> : <span className="font-mono">{a.contact}</span>}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Randevu nereden</dt>
+          <dd>{a.source === "panel" ? "Panelden elle eklendi" : `${CHANNEL_NAME[a.channel ?? "whatsapp"]} · asistan aldı`}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Önceki ziyaret</dt>
+          <dd>
+            {detail.visits === 0 ? "İlk ziyareti" : `${detail.visits} kez geldi${detail.lastVisit ? ` · son: ${fullDate.format(new Date(detail.lastVisit))}` : ""}`}
+            {detail.upcoming > 0 ? ` · ${detail.upcoming} başka randevusu var` : ""}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Toplam alınan ücret</dt>
+          <dd>{detail.paidTotal > 0 ? `${tl.format(detail.paidTotal)} TL` : "–"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Söylenen fiyat</dt>
+          <dd>{quoted || "Fiyat söylenmedi"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Ticari ileti onayı</dt>
+          <dd>{consentText}</dd>
+        </div>
+        {detail.lead?.notes && (
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-muted">Not</dt>
+            <dd>{detail.lead.notes}</dd>
+          </div>
+        )}
+      </dl>
+
+      <form action={setPaidAction} className="mt-4 flex flex-wrap items-end gap-2">
+        <input type="hidden" name="businessId" value={business.id} />
+        <input type="hidden" name="appointmentId" value={a.id} />
+        <input type="hidden" name="back" value={back} />
+        <label className="grid gap-1">
+          <span className="text-xs text-muted">Alınan ücret (TL)</span>
+          <input
+            name="amount"
+            inputMode="numeric"
+            defaultValue={a.paidAmount ?? ""}
+            placeholder="ör. 1500"
+            className="w-36 rounded-lg border border-border bg-background px-3 py-2"
+          />
+        </label>
+        <button className="btn btn-sm">{paid ? "Güncelle" : "Kaydet"}</button>
+        {paid && <span className="text-xs text-muted">Silmek için kutuyu boşaltıp kaydedin.</span>}
+      </form>
+    </section>
+  );
 }

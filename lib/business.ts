@@ -73,6 +73,9 @@ export interface Business {
   // İndirim kampanyası: tüm fiyatlar bu oranda düşük söylenir (eski ve yeni fiyat birlikte).
   // until (YYYY-MM-DD, işletmenin yerel tarihi) dahil geçerlidir; boşsa sahibi kapatana kadar.
   campaign?: Campaign;
+  // Müşteri ilk kez yazdığında gönderilen bilgilendirme (KVKK aydınlatma) metni; altına ticari
+  // ileti onayı sorusu (Evet/Hayır) eklenir.
+  welcomeNotice?: string;
   // Randevunun ertesi günü müşteriden yorum istenirken gönderilen Google yorum bağlantısı.
   googleReviewUrl?: string;
   // Gerçek pilot işletme (örnek değil): herkese açık demoda gösterilmez. Kodda tanımlıdır,

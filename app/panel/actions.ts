@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { reopenHistory } from "@/lib/agent/run";
 import { freeSlots, SINGLE_RESOURCE } from "@/lib/availability";
-import { loadBusiness, phoneNumberIdFor } from "@/lib/business";
+import { loadBusiness, phoneNumberIdFor, priceFor } from "@/lib/business";
 import { validateBusiness } from "@/lib/business-schema";
 import { assertBusinessAccess } from "@/lib/dal";
 import { normalizePhone } from "@/lib/phone";
@@ -258,6 +258,7 @@ export async function addManualAppointment(
       staffId: staffId === SINGLE_RESOURCE ? undefined : staffId,
       start,
       end,
+      quotedPrice: priceFor(business, service.id, staffId === SINGLE_RESOURCE ? undefined : staffId),
     });
     if (appointment) {
       revalidatePath("/panel", "layout");
@@ -275,6 +276,19 @@ export async function cancelAppointmentAction(formData: FormData) {
   await (await getStore()).cancelAppointment(businessId, appointmentId);
   revalidatePath("/panel", "layout");
   // Takvim sayfası "iptal edildi" mesajıyla aynı haftaya döner (sadece panel içi adres).
+  const back = String(formData.get("back") ?? "");
+  if (back.startsWith("/panel/")) redirect(back);
+}
+
+// Takvimdeki randevu kartından salonda alınan ücret girilir (boş bırakılırsa silinir).
+export async function setPaidAction(formData: FormData) {
+  const businessId = z.string().parse(formData.get("businessId"));
+  await assertBusinessAccess(businessId);
+  const appointmentId = z.string().parse(formData.get("appointmentId"));
+  const raw = String(formData.get("amount") ?? "").replace(/[^\d]/g, "");
+  const amount = raw ? Math.min(Number(raw), 10_000_000) : undefined;
+  await (await getStore()).setAppointmentPaid(businessId, appointmentId, amount);
+  revalidatePath("/panel", "layout");
   const back = String(formData.get("back") ?? "");
   if (back.startsWith("/panel/")) redirect(back);
 }

@@ -17,6 +17,8 @@ export interface Lead {
   interest?: string; // İlgilendiği hizmet
   timeframe?: string;
   notes?: string;
+  quote?: string; // Fotoğrafa verilen son ön fiyat ("Saç boyası: 12.000–15.000 TL")
+  quoteAt?: string;
   updatedAt: string;
 }
 
@@ -33,6 +35,9 @@ export interface Conversation {
   history: Anthropic.Beta.Messages.BetaMessageParam[];
   // Panelde gösterilen sade metin akışı.
   transcript: { from: "customer" | "assistant" | "staff"; text: string; at: string; mediaId?: string }[];
+  // Ticari ileti onayı (yorum isteği, kampanya): ilk mesajda Evet/Hayır ile sorulur.
+  marketingConsent?: "pending" | "yes" | "no";
+  marketingConsentAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -54,12 +59,17 @@ export interface Appointment {
   reminderSentAt?: string;
   reviewSentAt?: string; // Ertesi gün Google yorum isteği gönderildi
   lateNoticeAt?: string; // Personel "gecikiyor" mesajı gönderdi
+  quotedPrice?: string; // Randevu alınırken müşteriye söylenen fiyat
+  paidAmount?: number; // Salonda alınan ücret (TL); aylık cirolar bununla hesaplanır
 }
 
 // Randevu başına bir kez yapılan işler; aynı anda iki istek ikinci kez göndermesin diye işaretlenir.
 export type AppointmentFlag = "review" | "late";
 
-export type NewAppointment = Omit<Appointment, "id" | "createdAt" | "cancelledAt" | "reminderSentAt" | "reviewSentAt" | "lateNoticeAt">;
+export type NewAppointment = Omit<
+  Appointment,
+  "id" | "createdAt" | "cancelledAt" | "reminderSentAt" | "reviewSentAt" | "lateNoticeAt" | "paidAmount"
+>;
 
 export interface WaitlistEntry {
   id: string;
@@ -145,6 +155,8 @@ export type ConversationKey = Pick<Conversation, "businessId" | "channel" | "con
 export interface Store {
   findOrCreateConversation(input: ConversationKey & { contactName?: string }): Promise<Conversation>;
   getConversation(id: string): Promise<Conversation | undefined>;
+  // Konuşma yoksa oluşturmaz (findOrCreateConversation'ın aksine).
+  findConversation(key: ConversationKey): Promise<Conversation | undefined>;
   saveConversation(conversation: Conversation): Promise<void>;
   // Panel listesi: geçmiş (history) yüklenmez (boş dizi döner); tam kayıt için getConversation.
   // since: sadece bu andan sonra güncellenenler (rapor için); limit varsayılan 200.
@@ -157,6 +169,8 @@ export interface Store {
   listAppointmentsCreatedBetween(businessId: string, from: string, to: string): Promise<Appointment[]>;
   // İptal edilen randevu saati boşaltır; zaten iptalse veya yoksa false döner.
   cancelAppointment(businessId: string, id: string): Promise<boolean>;
+  // Alınan ücreti yazar; undefined siler.
+  setAppointmentPaid(businessId: string, id: string, amount: number | undefined): Promise<boolean>;
   // Tüm işletmelerde [from, to) aralığında başlayan, hatırlatması gönderilmemiş aktif randevular.
   listAppointmentsForReminder(from: string, to: string): Promise<Appointment[]>;
   // Hatırlatmayı gönderim için ayırır: ilk çağıran true alır, böylece aynı anda çalışan iki
@@ -243,6 +257,13 @@ export class InMemoryStore implements Store {
   private evals: PhotoQuoteEval[] = [];
   private styles: StyleExample[] = [];
 
+  async findConversation(key: ConversationKey) {
+    for (const c of this.conversations.values()) {
+      if (c.businessId === key.businessId && c.channel === key.channel && c.contact === key.contact) return structuredClone(c);
+    }
+    return undefined;
+  }
+
   async findOrCreateConversation(input: ConversationKey & { contactName?: string }): Promise<Conversation> {
     for (const c of this.conversations.values()) {
       if (c.businessId === input.businessId && c.channel === input.channel && c.contact === input.contact) {
@@ -311,6 +332,13 @@ export class InMemoryStore implements Store {
     const a = this.appointments.find((x) => x.id === id && x.businessId === businessId && !x.cancelledAt);
     if (!a) return false;
     a.cancelledAt = new Date().toISOString();
+    return true;
+  }
+
+  async setAppointmentPaid(businessId: string, id: string, amount: number | undefined) {
+    const a = this.appointments.find((x) => x.id === id && x.businessId === businessId);
+    if (!a) return false;
+    a.paidAmount = amount;
     return true;
   }
 

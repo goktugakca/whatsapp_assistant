@@ -237,6 +237,20 @@ export function calendarIdFor(businessId: string, channel: Conversation["channel
   return channel === "demo" ? `${businessId}#demo` : businessId;
 }
 
+// Randevuya yazılan fiyat: son 14 günde fotoğrafa ön fiyat verildiyse o, yoksa listedeki fiyat.
+export function quotedPriceFor(
+  business: Business,
+  conversation: Conversation,
+  serviceId: string,
+  staffId: string | undefined,
+  now?: Date,
+): string | undefined {
+  const lead = conversation.lead;
+  const t = (now ?? new Date()).getTime();
+  if (lead?.quote && lead.quoteAt && t - Date.parse(lead.quoteAt) < 14 * 86_400_000) return `Fotoğrafa ön fiyat · ${lead.quote}`;
+  return priceFor(business, serviceId, staffId, now);
+}
+
 export async function executeTool(name: string, rawInput: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   const input = decodeUnicodeEscapes(rawInput);
   const { business, conversation, store, now } = ctx;
@@ -305,6 +319,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
           staffId: staffId === SINGLE_RESOURCE ? undefined : staffId,
           start: args.start,
           end,
+          quotedPrice: quotedPriceFor(business, conversation, service.id, staffId === SINGLE_RESOURCE ? undefined : staffId, now),
         });
         if (appointment) break;
       }
@@ -444,10 +459,14 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
       if (!quote || quote.matchQuality === "low") {
         return { content: "Benzer örnek bulunamadı veya fotoğraf yeterli değil. Fiyat verme; işletmeye devret." };
       }
+      const quotedPrice = withCampaign(business, formatRange(quote.priceMin, quote.priceMax), now);
+      // Randevu bu konuşmadan alınırsa takvimde "ön fiyat" olarak görünsün.
+      const at = (now ?? new Date()).toISOString();
+      conversation.lead = { ...conversation.lead, quote: `${quote.service}: ${quotedPrice}`, quoteAt: at, updatedAt: at };
       return {
         content: JSON.stringify({
           service: quote.service,
-          price: withCampaign(business, formatRange(quote.priceMin, quote.priceMax), now),
+          price: quotedPrice,
           confidence: quote.matchQuality,
           note: quote.note,
           reminder: "Bunu ön fiyat olarak söyle; kesin fiyat salonda belirlenir.",

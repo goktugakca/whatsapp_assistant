@@ -97,6 +97,8 @@ function toConversation(r: Row): Conversation {
     lead: (r.lead as Conversation["lead"]) ?? undefined,
     history: r.history as Conversation["history"],
     transcript: r.transcript as Conversation["transcript"],
+    marketingConsent: (opt(r.marketing_consent) as Conversation["marketingConsent"]) ?? undefined,
+    marketingConsentAt: r.marketing_consent_at ? iso(r.marketing_consent_at) : undefined,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   };
@@ -123,6 +125,8 @@ function toAppointment(r: Row): Appointment {
     reminderSentAt: r.reminder_sent_at ? iso(r.reminder_sent_at) : undefined,
     reviewSentAt: r.review_sent_at ? iso(r.review_sent_at) : undefined,
     lateNoticeAt: r.late_notice_at ? iso(r.late_notice_at) : undefined,
+    quotedPrice: opt(r.quoted_price),
+    paidAmount: r.paid_amount === null || r.paid_amount === undefined ? undefined : Number(r.paid_amount),
   };
 }
 
@@ -168,6 +172,14 @@ export class PostgresStore implements Store {
     return toConversation(row);
   }
 
+  async findConversation(key: ConversationKey) {
+    const [row] = await this.db.query<Row>(
+      "select * from conversations where business_id = $1 and channel = $2 and contact = $3",
+      [key.businessId, key.channel, key.contact],
+    );
+    return row ? toConversation(row) : undefined;
+  }
+
   async getConversation(id: string) {
     const [row] = await this.db.query<Row>("select * from conversations where id = $1", [id]);
     return row ? toConversation(row) : undefined;
@@ -178,7 +190,8 @@ export class PostgresStore implements Store {
     await this.db.query(
       `update conversations set
          contact_name = $2, status = $3, handoff_reason = $4, lead = $5,
-         history = $6, transcript = $7, updated_at = $8
+         history = $6, transcript = $7, updated_at = $8,
+         marketing_consent = $9, marketing_consent_at = $10
        where id = $1`,
       [
         c.id,
@@ -189,6 +202,8 @@ export class PostgresStore implements Store {
         JSON.stringify(c.history),
         JSON.stringify(c.transcript),
         c.updatedAt,
+        c.marketingConsent ?? null,
+        c.marketingConsentAt ?? null,
       ],
     );
   }
@@ -235,6 +250,15 @@ export class PostgresStore implements Store {
       `update appointments set cancelled_at = now()
        where id = $1 and business_id = $2 and cancelled_at is null returning id`,
       [id, businessId],
+    );
+    return rows.length === 1;
+  }
+
+  async setAppointmentPaid(businessId: string, id: string, amount: number | undefined) {
+    if (!UUID_RE.test(id)) return false;
+    const rows = await this.db.query(
+      "update appointments set paid_amount = $3 where id = $1 and business_id = $2 returning id",
+      [id, businessId, amount ?? null],
     );
     return rows.length === 1;
   }
@@ -312,8 +336,8 @@ export class PostgresStore implements Store {
     const [row] = await this.db.query<Row>(
       `with lock as (select pg_advisory_xact_lock(hashtextextended($2 || ':' || coalesce($7, '_'), 0)))
        insert into appointments
-         (id, business_id, conversation_id, customer_name, contact, service_id, staff_id, start_at, end_at, source, channel)
-       select $1, $2, $3::uuid, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11 from lock
+         (id, business_id, conversation_id, customer_name, contact, service_id, staff_id, start_at, end_at, source, channel, quoted_price)
+       select $1, $2, $3::uuid, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11, $12 from lock
        returning *`,
       [
         randomUUID(),
@@ -327,6 +351,7 @@ export class PostgresStore implements Store {
         input.end,
         input.source,
         input.channel ?? null,
+        input.quotedPrice ?? null,
       ],
     );
     return toAppointment(row);

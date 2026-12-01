@@ -6,6 +6,11 @@ import { sendLateNotice, sendYesterdayReviewRequests } from "@/lib/followups";
 import { applyDiscount } from "@/lib/price-text";
 import { validateBusiness } from "@/lib/business-schema";
 import { InMemoryStore, type NewAppointment } from "@/lib/store";
+import type Anthropic from "@anthropic-ai/sdk";
+import type { CreateMessage } from "@/lib/agent/run";
+import { CONSENT_NO, CONSENT_QUESTION, CONSENT_YES, handleInboundMessage } from "@/lib/inbound";
+import { buildPilotReport } from "@/lib/report";
+import { quotedPriceFor } from "@/lib/agent/tools";
 
 const withReview: Business = { ...barber, googleReviewUrl: "https://g.page/r/ornek/review" };
 
@@ -28,6 +33,13 @@ async function storeWith(business: Business) {
   const store = new InMemoryStore();
   await store.saveBusinessSettings(business);
   return store;
+}
+
+async function consent(store: InMemoryStore, value: "yes" | "no" | "pending") {
+  const key = { businessId: barber.id, channel: "whatsapp" as const, contact: "905551112233" };
+  const c = await store.findOrCreateConversation(key);
+  c.marketingConsent = value;
+  await store.saveConversation(c);
 }
 
 async function customerWrote(store: InMemoryStore, at: string) {
@@ -138,6 +150,7 @@ describe("Google yorumu isteği", () => {
     await store.addAppointmentIfFree(appt());
     await store.addAppointmentIfFree(appt({ staffId: "can", start: "2026-10-25T10:00:00+03:00", end: "2026-10-25T10:30:00+03:00" })); // önceki gün
     await store.addAppointmentIfFree(appt({ staffId: "can", channel: "instagram", contact: "ig-123" }));
+    await consent(store, "yes");
     const sendTemplate = vi.fn(async () => {});
 
     const report = await sendYesterdayReviewRequests({ store, now, deps: { sendTemplate } });
@@ -158,5 +171,108 @@ describe("Google yorumu isteği", () => {
     const report = await sendYesterdayReviewRequests({ store, now, deps: { sendTemplate } });
     expect(report.sent).toBe(0);
     expect(sendTemplate).not.toHaveBeenCalled();
+  });
+});
+
+describe("ticari ileti onayı", () => {
+  it("onay vermeyen ya da yanıtlamayan müşteriye yorum isteği gitmez", async () => {
+    vi.stubEnv("WHATSAPP_REVIEW_TEMPLATE", "google_yorum");
+    const now = new Date("2026-10-27T15:00:00Z");
+    for (const value of ["no", "pending"] as const) {
+      const store = await storeWith(withReview);
+      await store.addAppointmentIfFree(appt());
+      await consent(store, value);
+      const sendTemplate = vi.fn(async () => {});
+      const report = await sendYesterdayReviewRequests({ store, now, deps: { sendTemplate } });
+      expect(report.sent).toBe(0);
+      expect(report.skipped.map((x) => x.reason)).toEqual(["ticari ileti onayı yok"]);
+    }
+  });
+
+  function inbound(store: InMemoryStore) {
+    const send = vi.fn(async (_params: { text: string; options?: string[] }) => {});
+    const createMessage: CreateMessage = async () =>
+      ({ id: "m", type: "message", role: "assistant", model: "t", content: [{ type: "text", text: "Merhaba, nasıl yardımcı olabilirim?", citations: null }], stop_reason: "end_turn" }) as Anthropic.Beta.Messages.BetaMessage;
+    let n = 0;
+    const say = (text: string) =>
+      handleInboundMessage({ id: `w${++n}`, phoneNumberId: "pn-1", from: "905551112233", text, timestamp: 0 }, { store, send, createMessage });
+    return { send, say };
+  }
+
+  it("ilk mesajda KVKK metni ve onay sorusu bir kez gider; düğme yanıtı kaydedilir", async () => {
+    const store = await storeWith({ ...barber, welcomeNotice: "Verileriniz KVKK kapsamında işlenir." });
+    const { send, say } = inbound(store);
+
+    expect(await say("Merhaba")).toBe("replied");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0][0]).toMatchObject({
+      text: `Verileriniz KVKK kapsamında işlenir.\n\n${CONSENT_QUESTION}`,
+      options: [CONSENT_YES, CONSENT_NO],
+    });
+    let [c] = await store.listConversations(barber.id);
+    expect(c.marketingConsent).toBe("pending");
+    expect(c.transcript.map((t) => t.from)).toEqual(["customer", "assistant", "assistant"]);
+
+    // Asistanın kendi "Evet" seçeneği onay sayılmaz.
+    await say("Evet");
+    [c] = await store.listConversations(barber.id);
+    expect(c.marketingConsent).toBe("pending");
+
+    await say(CONSENT_YES);
+    [c] = await store.listConversations(barber.id);
+    expect(c.marketingConsent).toBe("yes");
+    expect(c.marketingConsentAt).toBeDefined();
+    expect(c.transcript.at(-1)?.text).toContain("tercihiniz kaydedildi");
+
+    // Sonraki mesajlarda bilgilendirme tekrar gitmez.
+    send.mockClear();
+    await say("Yarın boş saat var mı?");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("bilgilendirme metni ve yorum bağlantısı yoksa ilk mesajda bir şey eklenmez", async () => {
+    const store = await storeWith(barber);
+    const { send, say } = inbound(store);
+    await say("Merhaba");
+    expect(send).toHaveBeenCalledTimes(1);
+    const [c] = await store.listConversations(barber.id);
+    expect(c.marketingConsent).toBeUndefined();
+  });
+});
+
+describe("ön fiyat ve alınan ücret", () => {
+  it("randevuya son 14 gündeki fotoğraf ön fiyatı, yoksa liste fiyatı yazılır", async () => {
+    const store = new InMemoryStore();
+    const c = await store.findOrCreateConversation({ businessId: barber.id, channel: "whatsapp", contact: "905551112233" });
+    const now = new Date("2026-10-26T10:00:00Z");
+    expect(quotedPriceFor(barber, c, "sac", undefined, now)).toBe("400 TL");
+    c.lead = { quote: "Saç kesimi: 450–500 TL", quoteAt: "2026-10-20T10:00:00Z", updatedAt: "2026-10-20T10:00:00Z" };
+    expect(quotedPriceFor(barber, c, "sac", undefined, now)).toBe("Fotoğrafa ön fiyat · Saç kesimi: 450–500 TL");
+    expect(quotedPriceFor(barber, c, "sac", undefined, new Date("2026-11-10T10:00:00Z"))).toBe("400 TL");
+  });
+
+  it("alınan ücret kaydedilir, silinebilir ve aylık özete girer", async () => {
+    const store = new InMemoryStore();
+    const a = await store.addAppointmentIfFree(appt());
+    const b = await store.addAppointmentIfFree(appt({ staffId: "can" }));
+    expect(await store.setAppointmentPaid(barber.id, a!.id, 1500)).toBe(true);
+    expect(await store.setAppointmentPaid("demo-kuafor", a!.id, 9)).toBe(false);
+    expect((await store.getAppointment(a!.id))?.paidAmount).toBe(1500);
+
+    const conv = await store.findOrCreateConversation({ businessId: barber.id, channel: "whatsapp", contact: "905551112233" });
+    const inMonth = { createdAt: "2026-10-20T10:00:00Z", conversationId: conv.id };
+    const report = buildPilotReport({
+      business: barber,
+      conversations: [conv],
+      appointments: [{ ...(await store.getAppointment(a!.id))!, ...inMonth }, { ...(await store.getAppointment(b!.id))!, ...inMonth }],
+      from: "2026-10-01T00:00:00+03:00",
+      to: "2026-11-01T00:00:00+03:00",
+      channels: ["whatsapp"],
+    });
+    expect(report.collected).toEqual({ amount: 1500, count: 1 });
+    expect(report.estimatedValue.amount).toBe(1500 + 400); // alınan ücret + diğerinin liste fiyatı
+
+    await store.setAppointmentPaid(barber.id, a!.id, undefined);
+    expect((await store.getAppointment(a!.id))?.paidAmount).toBeUndefined();
   });
 });

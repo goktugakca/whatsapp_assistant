@@ -1,5 +1,5 @@
 import { weekdayOf } from "./availability";
-import { priceFor, type Business } from "./business";
+import { listPriceFor, type Business } from "./business";
 import type { Appointment, Channel, Conversation } from "./store";
 import { localDate, localMinutes } from "./week";
 
@@ -24,6 +24,7 @@ export interface PilotReport {
   handoffs: number; // Personelin devraldığı veya yazdığı konuşmalar
   // Asistanın aldığı randevuların fiyat bilgisinin alt sınırına göre en az değeri.
   estimatedValue: { amount: number; priced: number };
+  collected: { amount: number; count: number };
   byStaff: { name: string; count: number }[];
   byService: { name: string; count: number }[];
   messagesByHour: number[]; // 24 saat, işletmenin yerel saatiyle
@@ -105,7 +106,8 @@ export function buildPilotReport(input: {
   let amount = 0;
   let priced = 0;
   for (const a of byAssistant) {
-    const price = minimumPrice(priceFor(business, a.serviceId, a.staffId));
+    // Salonda alınan ücret girildiyse o; yoksa listedeki en düşük fiyat.
+    const price = a.paidAmount ?? minimumPrice(listPriceFor(business, a.serviceId, a.staffId));
     if (price !== undefined) {
       amount += price;
       priced++;
@@ -140,6 +142,10 @@ export function buildPilotReport(input: {
     remindersSent: appointments.filter((a) => a.reminderSentAt).length,
     handoffs,
     estimatedValue: { amount, priced },
+    // Panelden "alınan ücret" girilen randevular (asistan ve elle eklenenler).
+    collected: appointments
+      .filter((a) => !a.cancelledAt && a.paidAmount !== undefined)
+      .reduce((acc, a) => ({ amount: acc.amount + (a.paidAmount ?? 0), count: acc.count + 1 }), { amount: 0, count: 0 }),
     byStaff: business.staff.length > 0 ? countBy(byAssistant, (a) => staffName(a.staffId)) : [],
     byService: countBy(byAssistant, (a) => serviceName(a.serviceId)),
     messagesByHour,

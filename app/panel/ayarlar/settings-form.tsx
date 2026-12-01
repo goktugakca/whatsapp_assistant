@@ -212,6 +212,22 @@ export function SettingsForm({ initial }: { initial: Business }) {
         </p>
       </Section>
 
+      <Section title="İlk mesaj: KVKK bilgilendirmesi">
+        <Field label="Müşteri ilk kez yazdığında gönderilecek metin (isteğe bağlı)" wide>
+          <textarea
+            className={`${input} min-h-28`}
+            maxLength={1000}
+            value={b.welcomeNotice ?? ""}
+            placeholder="Kişisel verileriniz 6698 sayılı KVKK kapsamında randevu işlemleri için işlenmektedir. Ayrıntılı bilgi: ..."
+            onChange={(e) => update({ welcomeNotice: e.target.value })}
+          />
+          <span className="mt-1 block text-[13px] text-muted">
+            Metnin altına &ldquo;Randevu sonrası bilgilendirme, yorum ve kampanya mesajları almak ister misiniz?&rdquo; sorusu
+            &ldquo;Evet, isterim / Hayır, istemem&rdquo; düğmeleriyle eklenir. Google yorum isteği yalnızca &ldquo;Evet&rdquo; diyenlere gider.
+          </span>
+        </Field>
+      </Section>
+
       <Section title="Google yorumu">
         <Field label="Google yorum bağlantısı (isteğe bağlı)" wide>
           <input

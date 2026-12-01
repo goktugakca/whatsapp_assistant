@@ -49,6 +49,12 @@ alter table appointments add column if not exists channel text;
 -- Randevunun ertesi günü gönderilen Google yorum isteği ve personelin gönderdiği gecikme mesajı.
 alter table appointments add column if not exists review_sent_at timestamptz;
 alter table appointments add column if not exists late_notice_at timestamptz;
+-- Müşteriye söylenen fiyat (liste veya fotoğraftan ön fiyat) ve salonda alınan ücret (TL).
+alter table appointments add column if not exists quoted_price text;
+alter table appointments add column if not exists paid_amount integer;
+-- Ticari ileti onayı (ilk mesajda sorulur): pending / yes / no.
+alter table conversations add column if not exists marketing_consent text;
+alter table conversations add column if not exists marketing_consent_at timestamptz;
 
 -- Aynı işletmede aynı kaynağa zaman aralığı çakışan iki aktif randevu olamaz. İptal edilen
 -- randevu saati boşaltır. (Eski, iptali hesaba katmayan kısıt kaldırılır.)

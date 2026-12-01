@@ -69,6 +69,7 @@ export const businessSchema = z
         until: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Kampanya bitişi YYYY-AA-GG olmalı"), z.literal("")]).optional(),
       })
       .optional(),
+    welcomeNotice: text(1000).optional(),
     googleReviewUrl: z.union([z.url("Google yorum bağlantısı geçerli bir adres olmalı"), z.literal("")]).optional(),
   })
   .superRefine((b, ctx) => {
@@ -117,7 +118,7 @@ export function validateBusiness(input: unknown): BusinessValidation {
   if (offGrid.length > 0) {
     return { ok: false, errors: [`Açılış saatleri randevu aralığına (${step} dk) uymalı: ${[...new Set(offGrid.map((h) => h.open))].join(", ")}`] };
   }
-  const { mapsUrl, notifyPhone, campaign, googleReviewUrl, ...rest } = result.data;
+  const { mapsUrl, notifyPhone, campaign, googleReviewUrl, welcomeNotice, ...rest } = result.data;
   return {
     ok: true,
     business: {
@@ -126,6 +127,7 @@ export function validateBusiness(input: unknown): BusinessValidation {
       ...(notifyPhone ? { notifyPhone } : {}),
       ...(campaign && campaign.percent > 0 ? { campaign: { percent: campaign.percent, ...(campaign.until ? { until: campaign.until } : {}) } } : {}),
       ...(googleReviewUrl ? { googleReviewUrl } : {}),
+      ...(welcomeNotice ? { welcomeNotice } : {}),
     } as Business,
   };
 }

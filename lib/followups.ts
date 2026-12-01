@@ -185,8 +185,15 @@ export async function sendYesterdayReviewRequests(params: {
       skip(`${appointment.channel} randevusu; yorum isteği yalnızca WhatsApp'tan gönderilir`);
       continue;
     }
-    if (!normalizePhone(appointment.contact)) {
+    const phone = normalizePhone(appointment.contact);
+    if (!phone) {
       skip("telefon numarası yok");
+      continue;
+    }
+    // Yorum isteği ticari ileti sayılır: yalnızca ilk mesajda "Evet" diyenlere.
+    const conversation = await store.findConversation({ businessId: business.id, channel: "whatsapp", contact: phone });
+    if (conversation?.marketingConsent !== "yes") {
+      skip("ticari ileti onayı yok");
       continue;
     }
     if (!(await store.claimAppointmentFlag(appointment.id, "review"))) continue;
