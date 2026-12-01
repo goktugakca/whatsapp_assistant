@@ -85,6 +85,9 @@ export interface Business {
   welcomeNotice?: string;
   // Salonda aynı anda en fazla müşteri (boya bekleyenler dahil). Boşsa sınır yok.
   maxConcurrentCustomers?: number;
+  // Müşteri asistanın son mesajına yanıt vermezse ~23 saat sonra gönderilen tek takip mesajı
+  // ({isim} müşterinin adıyla değişir). Boşsa takip gönderilmez.
+  followUpMessage?: string;
   // İşletmeye özel konuşma, satış ve süre kuralları (serbest metin); asistanın istemine girer.
   playbook?: string;
   // Randevunun ertesi günü müşteriden yorum istenirken gönderilen Google yorum bağlantısı.

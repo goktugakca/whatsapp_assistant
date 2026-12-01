@@ -129,6 +129,8 @@ export const garagePresetStaff: { name: string; groups?: Group[]; services?: str
 
 export const garagePresetAddress = { address: "Prof. Dr. Ahmet Taner Kışlalı Mah. 2818. Cd. No:75, Çankaya", city: "Ankara" };
 export const garagePresetCapacity = 8;
+export const garageFollowUp =
+  "{isim} merhaba, dün konuşmuştuk. Saçınız için en doğru planı yüz yüze 15 dakikada netleştirebiliriz; size uygun bir gün ayarlayalım mı?";
 
 export const garagePlaybook = `AMAÇ
 Her konuşmanın hedefi müşteriyi 15–20 dakikalık ÜCRETSİZ SAÇ ANALİZİNE davet etmek. 8.000–20.000 TL'lik bir işleme DM'den karar vermek zor; kısa bir ziyarete evet demek kolay. Analizde müşteri salonu görür, işlemini yapacak kişiyle (Bayram Bey) tanışır, saçı için net plan ve net fiyat alır. Randevu için "Ücretsiz saç analizi" hizmetini Bayram ile ayır.
@@ -279,6 +281,7 @@ export function applyGaragePreset(current: Business): PresetResult {
       staff,
       maxConcurrentCustomers: garagePresetCapacity,
       playbook: garagePlaybook,
+      followUpMessage: garageFollowUp,
     },
     matched,
     added,

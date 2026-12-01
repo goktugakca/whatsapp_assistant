@@ -204,7 +204,9 @@ describe.each(implementations)("%s", (_name, create) => {
 
     c.marketingConsent = "yes";
     c.marketingConsentAt = "2026-10-26T10:00:00.000Z";
+    c.followUpAt = "2026-10-27T09:00:00.000Z";
     await store.saveConversation(c);
+    expect((await store.listConversations(key.businessId))[0]).toMatchObject({ marketingConsent: "yes", followUpAt: "2026-10-27T09:00:00.000Z" });
     const found = await store.findConversation(key);
     expect(found).toMatchObject({ id: c.id, marketingConsent: "yes", marketingConsentAt: "2026-10-26T10:00:00.000Z" });
     expect(await store.findConversation({ ...key, contact: "905000000000" })).toBeUndefined();

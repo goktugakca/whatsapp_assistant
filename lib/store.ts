@@ -39,6 +39,7 @@ export interface Conversation {
   // Ticari ileti onayı (yorum isteği, kampanya): ilk mesajda Evet/Hayır ile sorulur.
   marketingConsent?: "pending" | "yes" | "no";
   marketingConsentAt?: string;
+  followUpAt?: string; // Yanıtsız kalan konuşmaya otomatik takip mesajı gönderildi
   createdAt: string;
   updatedAt: string;
 }

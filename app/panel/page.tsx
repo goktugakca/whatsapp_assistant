@@ -7,6 +7,7 @@ import { resolvePanelBusiness } from "@/lib/dal";
 import { PanelHeader } from "./panel-header";
 import { blockConversation, resumeAssistant, sendLateNoticeAction, sendStaffReply } from "./actions";
 import { ConfirmButton, ScrollToBottom } from "./ui";
+import { dueForLastNudge } from "@/lib/dm-followup";
 
 export const metadata = { title: "Panel · Sırada" };
 
@@ -47,6 +48,7 @@ export default async function PanelPage(props: PageProps<"/panel">) {
     session.isAdmin ? store.listWaitlist() : Promise.resolve([]),
   ]);
   const handoffs = conversations.filter((c) => c.status === "handoff");
+  const lastNudges = conversations.filter((c) => dueForLastNudge(c, new Date(nowMs)));
   // Konuşmalar kanala göre sekmelerde: WhatsApp, Instagram, demo. Demo sekmesi sadece demo
   // konuşması varsa görünür. Varsayılan sekme, konuşması olan ilk kanal.
   const tabs = (["whatsapp", "instagram", "demo"] as const)
@@ -159,6 +161,27 @@ export default async function PanelPage(props: PageProps<"/panel">) {
           </div>
         )}
       </section>
+
+      {lastNudges.length > 0 && (
+        <section className="mt-8 rounded-xl border border-border bg-card p-4 text-sm">
+          <h2 className="font-semibold">Son nazik mesaj bekleyenler ({lastNudges.length})</h2>
+          <p className="mt-1 text-muted">
+            Bu müşterilere takip mesajı gitti, bir haftadır yazmadılar. WhatsApp/Instagram 24 saati geçen konuşmada otomatik mesaja
+            izin vermediği için son mesajı uygulamadan siz gönderin; sonra yazılmaz.
+          </p>
+          <p className="mt-2 rounded-lg bg-bubble-out px-3 py-2">
+            &ldquo;[İsim] Hanım, sizi rahatsız etmek istemem. Ne zaman hazır olursanız buradayız; saçınızla ilgili aklınıza takılan bir şey olursa yazmanız yeterli.&rdquo;
+          </p>
+          <ul className="mt-2 list-disc pl-5">
+            {lastNudges.map((c) => (
+              <li key={c.id}>
+                {c.contactName ?? c.contact} · {CHANNEL_LABEL[c.channel]}
+                {c.channel === "whatsapp" ? <span className="font-mono text-xs text-muted"> · +{c.contact}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="mt-10">
         <h2 className="text-lg font-semibold">Konuşmalar</h2>

@@ -519,6 +519,20 @@ export function SettingsForm({ initial }: { initial: Business }) {
         <p className="mt-1 text-right text-[12px] text-muted">{(b.playbook ?? "").length} / 12.000</p>
       </Section>
 
+      <Section
+        title="Yanıtsız kalana takip mesajı"
+        hint="Müşteri asistanın son mesajına yanıt vermezse yaklaşık 23 saat sonra bir kez gider ({isim} müşterinin adıyla değişir). Boş bırakırsanız takip gönderilmez."
+      >
+        <textarea
+          className={`${input} w-full`}
+          rows={3}
+          maxLength={500}
+          value={b.followUpMessage ?? ""}
+          placeholder="{isim} merhaba, dün konuşmuştuk. Size uygun bir gün ayarlayalım mı?"
+          onChange={(e) => update({ followUpMessage: e.target.value })}
+        />
+      </Section>
+
       <div className="sticky bottom-0 -mx-4 border-t border-border bg-background px-4 py-3 sm:mx-0 sm:rounded-xl sm:border">
         {state && (
           <div className={`mb-2 text-sm ${state.ok ? "text-ok" : "text-danger"}`} role="status">

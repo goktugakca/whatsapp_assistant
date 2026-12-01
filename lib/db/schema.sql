@@ -55,6 +55,8 @@ alter table appointments add column if not exists paid_amount integer;
 -- Ticari ileti onayı (ilk mesajda sorulur): pending / yes / no.
 alter table conversations add column if not exists marketing_consent text;
 alter table conversations add column if not exists marketing_consent_at timestamptz;
+-- Yanıtsız kalan konuşmaya gönderilen otomatik takip mesajı.
+alter table conversations add column if not exists follow_up_at timestamptz;
 
 -- Süre şablonları: uzmanın dolu dilimleri (boya beklerken araya randevu alınabilir), seçilen
 -- profil ve ek hizmetler.

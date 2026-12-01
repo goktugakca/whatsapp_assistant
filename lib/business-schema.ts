@@ -78,6 +78,7 @@ export const businessSchema = z
     welcomeNotice: text(1000).optional(),
     maxConcurrentCustomers: z.number().int().min(1).max(100).optional(),
     playbook: text(12000).optional(),
+    followUpMessage: text(500).optional(),
     googleReviewUrl: z.union([z.url("Google yorum bağlantısı geçerli bir adres olmalı"), z.literal("")]).optional(),
   })
   .superRefine((b, ctx) => {
@@ -126,7 +127,7 @@ export function validateBusiness(input: unknown): BusinessValidation {
   if (offGrid.length > 0) {
     return { ok: false, errors: [`Açılış saatleri randevu aralığına (${step} dk) uymalı: ${[...new Set(offGrid.map((h) => h.open))].join(", ")}`] };
   }
-  const { mapsUrl, notifyPhone, campaign, googleReviewUrl, welcomeNotice, playbook, ...rest } = result.data;
+  const { mapsUrl, notifyPhone, campaign, googleReviewUrl, welcomeNotice, playbook, followUpMessage, ...rest } = result.data;
   // Şablonlu hizmetin süresi en uzun şablondur; boş şablon listesi saklanmaz.
   rest.services = rest.services.map(({ profiles, ...service }) => {
     const valid = (profiles ?? []).filter(Boolean);
@@ -144,6 +145,7 @@ export function validateBusiness(input: unknown): BusinessValidation {
       ...(googleReviewUrl ? { googleReviewUrl } : {}),
       ...(welcomeNotice ? { welcomeNotice } : {}),
       ...(playbook ? { playbook } : {}),
+      ...(followUpMessage ? { followUpMessage } : {}),
     } as Business,
   };
 }

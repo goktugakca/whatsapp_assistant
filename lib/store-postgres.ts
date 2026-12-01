@@ -97,6 +97,7 @@ function toConversation(r: Row): Conversation {
     transcript: r.transcript as Conversation["transcript"],
     marketingConsent: (opt(r.marketing_consent) as Conversation["marketingConsent"]) ?? undefined,
     marketingConsentAt: r.marketing_consent_at ? iso(r.marketing_consent_at) : undefined,
+    followUpAt: r.follow_up_at ? iso(r.follow_up_at) : undefined,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   };
@@ -192,7 +193,7 @@ export class PostgresStore implements Store {
       `update conversations set
          contact_name = $2, status = $3, handoff_reason = $4, lead = $5,
          history = $6, transcript = $7, updated_at = $8,
-         marketing_consent = $9, marketing_consent_at = $10
+         marketing_consent = $9, marketing_consent_at = $10, follow_up_at = $11
        where id = $1`,
       [
         c.id,
@@ -205,6 +206,7 @@ export class PostgresStore implements Store {
         c.updatedAt,
         c.marketingConsent ?? null,
         c.marketingConsentAt ?? null,
+        c.followUpAt ?? null,
       ],
     );
   }
@@ -213,7 +215,8 @@ export class PostgresStore implements Store {
     // history (araç çağrıları, görsel işaretleri) listede gerekmez ve en büyük sütundur.
     const rows = await this.db.query<Row>(
       `select id, business_id, channel, contact, contact_name, status, handoff_reason, lead,
-              '[]'::jsonb as history, transcript, created_at, updated_at
+              '[]'::jsonb as history, transcript, created_at, updated_at,
+              marketing_consent, marketing_consent_at, follow_up_at
        from conversations where business_id = $1 and ($2::timestamptz is null or updated_at >= $2)
        order by updated_at desc limit $3`,
       [businessId, opts?.since ?? null, opts?.limit ?? 200],
