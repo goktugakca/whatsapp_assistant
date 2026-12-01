@@ -13,6 +13,8 @@ const imported: Business = {
     { id: "ombre", name: "Ombre", description: "Uzun saç", durationMinutes: 180, priceInfo: "" },
     { id: "keratin", name: "Keratin Bakım", description: "", durationMinutes: 120, priceInfo: "6.000 TL" },
     { id: "makyaj-fotograf", name: "Makyaj tablosu görseli", description: "", durationMinutes: 30, priceInfo: "" },
+    { id: "r-kirma-r-acma", name: "R. Kırma – R. Açma", description: "", durationMinutes: 180, priceInfo: "6.980 TL" },
+    { id: "gelin-sac", name: "Gelin Saç", description: "", durationMinutes: 120, priceInfo: "" },
   ],
 };
 
@@ -25,7 +27,9 @@ describe("Garage hazır ayarı", () => {
     const ombre = business.services.find((s) => s.id === "ombre")!;
     expect(ombre.priceInfo).toBe("18.940 TL'den başlıyor, saç yapısına göre netleşir"); // fiyat boştu
     expect(ombre.description).toBe("Uzun saç"); // dolu açıklama korunur
-    expect(matched.map((m) => m.existing)).toEqual(expect.arrayContaining(["Dip Boya", "Ombre", "Keratin Bakım"]));
+    expect(matched.map((m) => m.existing)).toEqual(expect.arrayContaining(["Dip Boya", "Ombre", "Keratin Bakım", "R. Kırma – R. Açma", "Gelin Saç"]));
+    expect(added).not.toContain("Renk açma / renk kırma");
+    expect(added).not.toContain("Gelin saçı");
     expect(added).toContain("Ücretsiz saç analizi");
     expect(untouched).toEqual(["Makyaj tablosu görseli"]);
   });

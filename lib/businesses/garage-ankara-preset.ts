@@ -49,7 +49,7 @@ export const garagePresetServices: PresetService[] = [
   { name: "Transparan boya", aliases: ["transparan"], group: "color", profiles: ["D35 A20 D35", "D50 A20 D50"] },
   { name: "Geçiş", aliases: ["geçiş", "gecis", "sombre"], group: "color", profiles: ["D25 A15 D20", "D35 A15 D40"] },
   { name: "Bütün boya", aliases: ["bütün boya", "tüm boya", "tum boya", "komple boya"], group: "color", profiles: ["D45 A30 D45", "D75 A30 D75"] },
-  { name: "Renk açma / renk kırma", aliases: ["renk açma", "renk kırma", "açma", "renk acma"], group: "color", profiles: ["D50 A20 D50", "D80 A25 D75"] },
+  { name: "Renk açma / renk kırma", aliases: ["renk açma", "renk kırma", "açma", "renk acma", "r kırma r açma", "r açma r kırma"], group: "color", profiles: ["D50 A20 D50", "D80 A25 D75"] },
   {
     name: "Brushlight",
     aliases: ["brushlight", "brush light"],
@@ -96,9 +96,9 @@ export const garagePresetServices: PresetService[] = [
   { name: "Kaynak sökümü", aliases: ["kaynak sökümü", "kaynak söküm"], group: "extension", profiles: ["D45", "D120"] },
 
   // ÖZEL GÜN
-  { name: "Gelin saçı", aliases: ["gelin saçı", "gelin saci"], group: "event-hair", profiles: ["D90", "D150"] },
+  { name: "Gelin saçı", aliases: ["gelin saçı", "gelin saci", "gelin saç"], group: "event-hair", profiles: ["D90", "D150"] },
   { name: "Nişan / davet saçı", aliases: ["nişan saçı", "davet saçı"], group: "event-hair", profiles: ["D60", "D120"] },
-  { name: "Gelin makyajı", aliases: ["gelin makyajı"], group: "makeup", profiles: ["D60", "D90"] },
+  { name: "Gelin makyajı", aliases: ["gelin makyajı", "gelin makyaj"], group: "makeup", profiles: ["D60", "D90"] },
   { name: "Davet / nişan makyajı", aliases: ["davet makyajı", "nişan makyajı"], group: "makeup", profiles: ["D45", "D75"] },
 
   // KAŞ, YÜZ, TIRNAK
@@ -196,7 +196,7 @@ Gün, saat, adres ve konum bağlantısı (onay kartında otomatik gider). Adres:
 const norm = (s: string) =>
   s
     .toLocaleLowerCase("tr")
-    .replace(/[()/+.,:;-]/g, " ")
+    .replace(/[()/+.,:;–—-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 
