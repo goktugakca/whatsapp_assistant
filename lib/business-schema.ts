@@ -52,6 +52,7 @@ export const businessSchema = z
           serviceIds: z.array(id).min(1, "Her çalışan en az bir hizmet yapmalı"),
           workingHours: workingHours.optional(),
           prices: z.record(id, text(120)).optional(),
+          onRequestServiceIds: z.array(id).optional(),
         }),
       )
       .max(30),

@@ -8,12 +8,14 @@ import { PanelHeader } from "../panel-header";
 import { instagramAppConfig } from "@/lib/instagram";
 import { InstagramSection } from "./instagram-section";
 import { SettingsForm } from "./settings-form";
+import { applyGaragePresetAction } from "../actions";
+import { ConfirmButton } from "../ui";
 
 export const metadata = { title: "Ayarlar · Sırada" };
 
 export default async function SettingsPage(props: PageProps<"/panel/ayarlar">) {
   await connection();
-  const { isletme, instagram } = await props.searchParams;
+  const { isletme, instagram, hazir } = await props.searchParams;
   const { session, businessId } = await resolvePanelBusiness(isletme);
   const store = await getStore();
   const business = (await loadBusiness(store, businessId)) ?? businesses[0];
@@ -41,8 +43,36 @@ export default async function SettingsPage(props: PageProps<"/panel/ayarlar">) {
           now={now}
         />
       </div>
+      {business.id === "garage-ankara" && (
+        <section className="mb-8 rounded-xl border border-border bg-card p-4 text-sm sm:p-6">
+          <h2 className="text-lg font-semibold">Garage hazır ayarı</h2>
+          <p className="mt-1 text-muted">
+            Süre tablosunu (bekleme aralıklarıyla), uzmanları (Bayram, Okan, Kadir, Aleyna, Dila), adresi, aynı anda 8 müşteri
+            sınırını ve DM&apos;den randevuya satış kurallarını uygular. Var olan hizmetlerin fiyatları ve adları korunur.
+          </p>
+          {typeof hazir === "string" && <p role="status" className="mt-2 rounded-lg bg-bubble-out px-3 py-2">{hazir.slice(0, 600)}</p>}
+          {(() => {
+            const without = business.services.filter((x) => !x.profiles?.length);
+            return without.length > 0 && business.services.some((x) => x.profiles?.length) ? (
+              <p className="mt-2 text-muted">
+                Süre şablonu olmayan hizmetler (baştan sona dolu sayılır; aşağıdan şablon ekleyebilir ya da silebilirsiniz):{" "}
+                {without.map((x) => x.name).join(", ")}
+              </p>
+            ) : null;
+          })()}
+          <form action={applyGaragePresetAction} className="mt-3">
+            <input type="hidden" name="businessId" value={business.id} />
+            <ConfirmButton
+              message="Garage hazır ayarı uygulansın mı? Süre şablonları, uzmanlar, adres, kapasite ve konuşma kuralları güncellenir; fiyatlar korunur."
+              className="btn btn-sm"
+            >
+              Hazır ayarı uygula
+            </ConfirmButton>
+          </form>
+        </section>
+      )}
       {/* key: işletme değişince form durumu sıfırlansın */}
-      <SettingsForm key={business.id} initial={business} />
+      <SettingsForm key={`${business.id}-${business.services.length}-${business.staff.length}-${typeof hazir === "string" ? hazir.length : 0}`} initial={business} />
     </main>
   );
 }

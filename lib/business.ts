@@ -45,6 +45,9 @@ export interface Staff {
   workingHours?: WorkingHours[]; // Tanımlı değilse işletmenin saatleri geçerli
   // Hizmet kimliği -> bu çalışanın fiyatı. Olmayan hizmette hizmetin genel fiyatı geçerli.
   prices?: Record<string, string>;
+  // Bu çalışanın yalnızca açıkça istendiğinde yaptığı hizmetler ("fark etmez" seçiminde ona
+  // verilmez; ör. tesettürlü müşteriye her işlemi yapan uzman). serviceIds'te de yer alır.
+  onRequestServiceIds?: string[];
 }
 
 export interface Campaign {

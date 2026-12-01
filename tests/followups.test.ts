@@ -190,7 +190,7 @@ describe("ticari ileti onayı", () => {
   });
 
   function inbound(store: InMemoryStore) {
-    const send = vi.fn(async (_params: { text: string; options?: string[] }) => {});
+    const send = vi.fn<(params: { text: string; options?: string[] }) => Promise<void>>(async () => {});
     const createMessage: CreateMessage = async () =>
       ({ id: "m", type: "message", role: "assistant", model: "t", content: [{ type: "text", text: "Merhaba, nasıl yardımcı olabilirim?", citations: null }], stop_reason: "end_turn" }) as Anthropic.Beta.Messages.BetaMessage;
     let n = 0;

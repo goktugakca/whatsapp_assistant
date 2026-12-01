@@ -8,6 +8,7 @@ import { freeSlots, planFor, SINGLE_RESOURCE } from "@/lib/availability";
 import { busyIntervals, pickProfile, totalMinutes } from "@/lib/schedule";
 import { loadBusiness, phoneNumberIdFor, priceFor } from "@/lib/business";
 import { validateBusiness } from "@/lib/business-schema";
+import { applyGaragePreset } from "@/lib/businesses/garage-ankara-preset";
 import { assertBusinessAccess } from "@/lib/dal";
 import { normalizePhone } from "@/lib/phone";
 import { fetchPageText } from "@/lib/fetch-page";
@@ -105,6 +106,23 @@ export async function saveBusinessSettings(_prev: SettingsState, formData: FormD
   revalidatePath("/panel", "layout");
   revalidatePath("/demo");
   return { ok: true, message: "Kaydedildi. Asistan bir sonraki mesajdan itibaren yeni bilgileri kullanır." };
+}
+
+// Garage Ankara'nın süre tablosunu, uzmanlarını ve konuşma kurallarını mevcut kayda işler
+// (lib/businesses/garage-ankara-preset.ts). Fiyatlar ve var olan hizmetler korunur.
+export async function applyGaragePresetAction(formData: FormData) {
+  const businessId = z.literal("garage-ankara").parse(formData.get("businessId"));
+  await assertBusinessAccess(businessId);
+  const store = await getStore();
+  const current = await loadBusiness(store, businessId);
+  if (!current) return;
+  const { business, matched, added } = applyGaragePreset(current);
+  const result = validateBusiness(business);
+  const back = `/panel/ayarlar?isletme=${businessId}`;
+  if (!result.ok) redirect(`${back}&hazir=${encodeURIComponent(`Uygulanamadı: ${result.errors.join("; ")}`)}`);
+  await store.saveBusinessSettings(result.business);
+  revalidatePath("/panel", "layout");
+  redirect(`${back}&hazir=${encodeURIComponent(`Hazır ayar uygulandı: ${matched.length} hizmet eşleşti, ${added.length} hizmet eklendi; uzmanlar, kapasite ve konuşma kuralları güncellendi.`)}`);
 }
 
 // Web sayfasından (işletmenin sitesi, fiyat sayfası) hizmet ve fiyatları çeker. Fotoğraf

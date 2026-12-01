@@ -23,13 +23,16 @@ export function buildSystemPrompt(business: Business, style: { customerText: str
     .join("\n");
   const staff = business.staff
     .map((p) => {
-      const names = p.serviceIds.map((id) => business.services.find((s) => s.id === id)?.name ?? id).join(", ");
+      const nameOf = (id: string) => business.services.find((s) => s.id === id)?.name ?? id;
+      const onRequest = new Set(p.onRequestServiceIds ?? []);
+      const names = p.serviceIds.filter((id) => !onRequest.has(id)).map(nameOf).join(", ");
+      const extra = onRequest.size > 0 ? ` Yalnızca istenirse (staff_id ile seçilmeli): ${[...onRequest].map(nameOf).join(", ")}.` : "";
       const hours = p.workingHours ? ` Çalışma saatleri: ${formatHours(p.workingHours)}.` : "";
       const prices = Object.entries(p.prices ?? {})
         .filter(([id, price]) => price.trim() && p.serviceIds.includes(id))
         .map(([id, price]) => `${business.services.find((s) => s.id === id)?.name ?? id} ${withCampaign(business, price.trim())}`)
         .join(", ");
-      return `- [${p.id}] ${p.name}: ${names}.${hours}${prices ? ` Kendi fiyatları: ${prices}.` : ""}`;
+      return `- [${p.id}] ${p.name}: ${names}.${extra}${hours}${prices ? ` Kendi fiyatları: ${prices}.` : ""}`;
     })
     .join("\n");
   const faq = business.faq.map((f) => `S: ${f.q}\nC: ${f.a}`).join("\n\n");

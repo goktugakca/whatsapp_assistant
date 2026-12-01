@@ -40,7 +40,11 @@ export function resourcesFor(
   staffId?: string,
 ): Pick<Staff, "id" | "workingHours">[] {
   if (business.staff.length === 0) return [{ id: SINGLE_RESOURCE }];
-  return business.staff.filter((s) => s.serviceIds.includes(serviceId) && (!staffId || s.id === staffId));
+  return business.staff.filter(
+    (s) =>
+      s.serviceIds.includes(serviceId) &&
+      (staffId ? s.id === staffId : !s.onRequestServiceIds?.includes(serviceId)),
+  );
 }
 
 export function freeSlots(params: {
