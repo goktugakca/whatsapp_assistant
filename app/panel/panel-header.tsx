@@ -30,6 +30,11 @@ export function PanelHeader({
           </Link>
         )}
         <span>{session.isAdmin ? "Yönetici" : session.name}</span>
+        {!session.isAdmin && (
+          <Link href="/panel/sifre" className="underline">
+            Şifre
+          </Link>
+        )}
         <form action={logout}>
           <button className="btn btn-line btn-sm">Çıkış</button>
         </form>

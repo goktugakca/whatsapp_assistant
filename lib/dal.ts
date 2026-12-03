@@ -22,6 +22,8 @@ export async function getSession(): Promise<PanelSession | null> {
   // İşletme kullanıcısı silinmiş veya başka işletmeye taşınmışsa oturum geçersiz.
   const user = await (await getStore()).getPanelUser(data.sub);
   if (!user || user.businessId !== data.businessId) return null;
+  // Şifre değiştiyse bundan önce açılmış oturumlar (ör. başka cihazda) geçersiz.
+  if (user.passwordChangedAt && (data.iat ?? 0) < Math.floor(Date.parse(user.passwordChangedAt) / 1000)) return null;
   return { ...data, isAdmin: false };
 }
 

@@ -110,3 +110,12 @@ describe("yetki katmanı", () => {
     await expect(assertBusinessAccess("demo-kuafor")).rejects.toThrow("Yetkisiz");
   });
 });
+
+describe("oturum oluşturma anı", () => {
+  it("oturuma oluşturulma anını (iat) yazar", async () => {
+    const { createSessionToken, readSessionToken } = await import("@/lib/session");
+    const now = Date.parse("2026-12-04T10:00:00Z");
+    const data = readSessionToken(createSessionToken({ sub: "u1", name: "garage", businessId: "garage-ankara" }, now), now);
+    expect(data?.iat).toBe(Math.floor(now / 1000));
+  });
+});

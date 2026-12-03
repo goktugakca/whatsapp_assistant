@@ -10,6 +10,7 @@ export interface SessionData {
   name: string; // ekranda gösterilen kullanıcı adı
   businessId: string | null; // null = yönetici, tüm işletmeler
   exp: number; // saniye cinsinden bitiş
+  iat?: number; // saniye cinsinden oluşturulma (şifre değişince eski oturumları düşürmek için)
 }
 
 function secret(): string | undefined {
@@ -20,11 +21,11 @@ function secret(): string | undefined {
 
 const sign = (payload: string, key: string) => createHmac("sha256", key).update(payload).digest("base64url");
 
-export function createSessionToken(data: Omit<SessionData, "exp">, now = Date.now()): string {
+export function createSessionToken(data: Omit<SessionData, "exp" | "iat">, now = Date.now()): string {
   const key = secret();
   if (!key) throw new Error("SESSION_SECRET veya PANEL_PASSWORD tanımlı değil");
   const payload = Buffer.from(
-    JSON.stringify({ ...data, exp: Math.floor(now / 1000) + SESSION_DAYS * 86400 }),
+    JSON.stringify({ ...data, iat: Math.floor(now / 1000), exp: Math.floor(now / 1000) + SESSION_DAYS * 86400 }),
   ).toString("base64url");
   return `${payload}.${sign(payload, key)}`;
 }

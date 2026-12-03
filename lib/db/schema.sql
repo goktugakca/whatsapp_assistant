@@ -124,6 +124,9 @@ create table if not exists panel_users (
   created_at timestamptz not null default now()
 );
 
+-- Şifre değişince bu andan önce açılmış oturumlar geçersiz olur.
+alter table panel_users add column if not exists password_changed_at timestamptz;
+
 -- Müşterilerin WhatsApp'tan gönderdiği fotoğraflar (ör. fiyat sormak için saç fotoğrafı).
 -- Konuşma geçmişinde sadece kimlik tutulur; panelde ve modele gönderirken buradan okunur.
 create table if not exists media (

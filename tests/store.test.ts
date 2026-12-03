@@ -218,6 +218,11 @@ describe.each(implementations)("%s", (_name, create) => {
     expect(await store.createPanelUser({ username: "ali", passwordHash: "h2", businessId: "demo-kuafor" })).toBeNull();
     expect((await store.findPanelUserByUsername("ali"))?.passwordHash).toBe("h");
     expect((await store.getPanelUser(created!.id))?.username).toBe("ali");
+    expect((await store.getPanelUser(created!.id))?.passwordChangedAt).toBeUndefined();
+    await store.setPanelUserPassword(created!.id, "yeni-hash");
+    const changed = await store.getPanelUser(created!.id);
+    expect(changed?.passwordHash).toBe("yeni-hash");
+    expect(changed?.passwordChangedAt).toBeDefined();
     expect((await store.listPanelUsers()).map((u) => u.username)).toEqual(["ali"]);
     await store.deletePanelUser(created!.id);
     expect(await store.findPanelUserByUsername("ali")).toBeUndefined();

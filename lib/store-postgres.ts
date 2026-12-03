@@ -142,6 +142,7 @@ function toPanelUser(r: Row): PanelUser {
     passwordHash: String(r.password_hash),
     businessId: String(r.business_id),
     createdAt: iso(r.created_at),
+    passwordChangedAt: r.password_changed_at ? iso(r.password_changed_at) : undefined,
   };
 }
 
@@ -481,6 +482,11 @@ export class PostgresStore implements Store {
   async deletePanelUser(id: string) {
     if (!UUID_RE.test(id)) return;
     await this.db.query("delete from panel_users where id = $1", [id]);
+  }
+
+  async setPanelUserPassword(id: string, passwordHash: string) {
+    if (!UUID_RE.test(id)) return;
+    await this.db.query("update panel_users set password_hash = $2, password_changed_at = now() where id = $1", [id, passwordHash]);
   }
 
   async saveMedia(input: Omit<Media, "id" | "createdAt">) {

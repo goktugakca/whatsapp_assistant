@@ -146,6 +146,7 @@ export interface PanelUser {
   passwordHash: string;
   businessId: string;
   createdAt: string;
+  passwordChangedAt?: string; // Bu andan önce açılan oturumlar geçersiz
 }
 
 // Müşterinin gönderdiği fotoğraf. Konuşma geçmişinde sadece kimliği tutulur (bkz. lib/media.ts).
@@ -274,6 +275,7 @@ export interface Store {
   getPanelUser(id: string): Promise<PanelUser | undefined>;
   listPanelUsers(): Promise<PanelUser[]>;
   deletePanelUser(id: string): Promise<void>;
+  setPanelUserPassword(id: string, passwordHash: string): Promise<void>;
   saveMedia(input: Omit<Media, "id" | "createdAt">): Promise<Media>;
   getMedia(id: string): Promise<Media | undefined>;
   // Aynı fotoğraf (imageHash) bu işletmede zaten varsa eklemez ve null döner.
@@ -544,6 +546,11 @@ export class InMemoryStore implements Store {
 
   async deletePanelUser(id: string) {
     this.panelUsers = this.panelUsers.filter((u) => u.id !== id);
+  }
+
+  async setPanelUserPassword(id: string, passwordHash: string) {
+    const user = this.panelUsers.find((u) => u.id === id);
+    if (user) Object.assign(user, { passwordHash, passwordChangedAt: new Date().toISOString() });
   }
 
   async saveMedia(input: Omit<Media, "id" | "createdAt">) {
