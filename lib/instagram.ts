@@ -88,6 +88,34 @@ export function parseInstagramMessages(payload: unknown): InstagramInbound[] {
   return result;
 }
 
+// İşletme hesabının gönderdiği mesajlar (echo): asistanın, panelin ya da salon çalışanının
+// Instagram uygulamasından yazdıkları. Hangisi olduğu lib/inbound.ts'de konuşmayla karşılaştırılır.
+export interface InstagramEcho {
+  id: string; // mid
+  accountId: string;
+  customer: string; // Mesajın gittiği müşteri (IGSID)
+  text: string;
+  timestamp: number;
+}
+
+export function parseInstagramEchoes(payload: unknown): InstagramEcho[] {
+  const body = payload as WebhookPayload;
+  if (body?.object !== "instagram") return [];
+  const result: InstagramEcho[] = [];
+  for (const entry of body.entry ?? []) {
+    const accountId = entry.id;
+    for (const event of entry.messaging ?? []) {
+      const message = event.message;
+      const customer = event.recipient?.id;
+      if (!accountId || !customer || !message?.mid || !message.is_echo || message.is_deleted) continue;
+      const text = message.text?.trim() || (message.attachments?.length ? "[Ek gönderildi]" : "");
+      if (!text) continue;
+      result.push({ id: message.mid, accountId, customer, text, timestamp: event.timestamp ?? Date.now() });
+    }
+  }
+  return result;
+}
+
 async function graph<T>(path: string, init: RequestInit & { token: string }, fetchImpl: typeof fetch = fetch): Promise<T> {
   const { token, ...rest } = init;
   const res = await fetchImpl(`${GRAPH}${path}`, {

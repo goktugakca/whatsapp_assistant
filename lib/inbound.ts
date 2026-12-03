@@ -7,6 +7,7 @@ import {
   fetchInstagramProfile,
   openToken,
   sendInstagramReply,
+  type InstagramEcho,
   type InstagramInbound,
 } from "./instagram";
 import {
@@ -322,5 +323,43 @@ export async function handleInstagramMessage(
       },
       deps,
     );
+  });
+}
+
+// Instagram echo: işletme hesabından giden mesaj. Asistanın ya da panelin gönderdiği metinler
+// konuşmada zaten kayıtlıdır; eşleşmeyen bir metin salon çalışanının Instagram uygulamasından
+// yazdığı anlamına gelir: konuşmaya eklenir ve asistan o konuşmada susar (personele bırakılır).
+const NORMALIZE = (t: string) => t.replace(/\s+/g, " ").trim();
+export const ECHO_WAIT_MS = 4000;
+
+export async function handleInstagramEcho(
+  echo: InstagramEcho,
+  deps: { store: Store; wait?: (ms: number) => Promise<void> },
+): Promise<"duplicate" | "unknown-business" | "own" | "no-conversation" | "staff"> {
+  const { store } = deps;
+  if (!(await store.markMessageSeen(`igecho:${echo.id}`))) return "duplicate";
+  const account = await store.findInstagramAccount(echo.accountId);
+  if (!account) return "unknown-business";
+  // Asistanın kendi mesajı gönderildikten hemen sonra kaydedilir; echo daha önce gelebilir.
+  await (deps.wait ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(ECHO_WAIT_MS);
+  const key = { businessId: account.businessId, channel: "instagram" as const, contact: echo.customer };
+  return store.withConversationLock(key, async () => {
+    const conversation = await store.findConversation(key);
+    if (!conversation) return "no-conversation";
+    const text = NORMALIZE(echo.text);
+    const since = echo.timestamp - 10 * 60_000;
+    const ours = conversation.transcript.some(
+      (t) => t.from !== "customer" && Date.parse(t.at) >= since && NORMALIZE(t.text).includes(text),
+    );
+    if (ours) return "own";
+    const at = new Date(echo.timestamp).toISOString();
+    conversation.transcript.push({ from: "staff", text: `${echo.text} (Instagram'dan yazıldı)`, at });
+    conversation.history.push({ role: "assistant", content: `[İşletme personeli Instagram'dan yazdı] ${echo.text}` });
+    if (conversation.status === "bot") {
+      conversation.status = "handoff";
+      conversation.handoffReason = "Salon çalışanı Instagram uygulamasından yazdı; asistan bu konuşmada sustu. Asistanın devam etmesini isterseniz panelden açın.";
+    }
+    await store.saveConversation(conversation);
+    return "staff";
   });
 }

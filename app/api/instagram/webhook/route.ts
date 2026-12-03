@@ -1,6 +1,6 @@
 import { after } from "next/server";
-import { handleInstagramMessage } from "@/lib/inbound";
-import { parseInstagramMessages } from "@/lib/instagram";
+import { handleInstagramEcho, handleInstagramMessage } from "@/lib/inbound";
+import { parseInstagramEchoes, parseInstagramMessages } from "@/lib/instagram";
 import { getStore } from "@/lib/store";
 import { verifySignature } from "@/lib/whatsapp";
 
@@ -38,19 +38,27 @@ export async function POST(request: Request) {
   }
 
   const messages = parseInstagramMessages(payload);
-  console.log(`Instagram webhook: ${messages.length} mesaj`);
+  const echoes = parseInstagramEchoes(payload);
+  console.log(`Instagram webhook: ${messages.length} mesaj, ${echoes.length} giden`);
   after(async () => {
     const store = await getStore();
     // Farklı müşterilerin mesajları paralel; aynı müşterininkiler konuşma kilidiyle sıralı.
-    await Promise.all(
-      messages.map(async (message) => {
+    await Promise.all([
+      ...messages.map(async (message) => {
         try {
           await handleInstagramMessage(message, { store });
         } catch (error) {
           console.error("Instagram mesajı işlenemedi:", message.id, error);
         }
       }),
-    );
+      ...echoes.map(async (echo) => {
+        try {
+          await handleInstagramEcho(echo, { store });
+        } catch (error) {
+          console.error("Instagram giden mesajı işlenemedi:", echo.id, error);
+        }
+      }),
+    ]);
   });
   return new Response("OK", { status: 200 });
 }
