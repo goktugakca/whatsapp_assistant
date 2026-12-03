@@ -133,7 +133,8 @@ async function upcomingContext(
         range,
       )
     ).filter((a) => a.contact === conversation.contact);
-    if (mine.length === 0) return "";
+    const past = await historyContext(business, conversation, store);
+    if (mine.length === 0) return past;
     const lines = mine.slice(0, 3).map((a) => {
       const service =
         business.services.find((s) => s.id === a.serviceId)?.name ??
@@ -141,10 +142,20 @@ async function upcomingContext(
       const staff = business.staff.find((s) => s.id === a.staffId)?.name;
       return `${whenFmt.format(new Date(a.start))} · ${service}${staff ? ` · ${staff}` : ""} (kimlik ${a.id})`;
     });
-    return `\n[Müşterinin yaklaşan randevusu: ${lines.join("; ")}]`;
+    return `\n[Müşterinin yaklaşan randevusu: ${lines.join("; ")}]${past}`;
   } catch {
     return "";
   }
+}
+
+// Salonun eski kayıtlarında (arşivden aktarılan) bu numara varsa kısa bir not: asistan eski
+// müşteriyi tanısın ama kayıt ayrıntısını ve eski fiyatları söylemesin.
+async function historyContext(business: Business, conversation: Conversation, store: Store): Promise<string> {
+  if (conversation.channel !== "whatsapp") return "";
+  const history = await store.listCustomerHistory(business.id, conversation.contact).catch(() => []);
+  if (history.length === 0) return "";
+  const last = history[0];
+  return `\n[Salonun eski kayıtlarına göre bu numara daha önce ${history.length} kez randevu almış; son kayıt ${last.date}${last.service ? ` (${last.service.slice(0, 60)})` : ""}. Eski müşteri olduğunu bilerek sıcak davran; kayıt ayrıntısı ve eski fiyat söyleme.]`;
 }
 
 // Model show_options'ı atladığında koddan düğme: evet/hayır sorusuna "Evet / Hayır", "hangi gün"

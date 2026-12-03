@@ -66,11 +66,27 @@ export interface Appointment {
   busy?: { start: string; end: string }[];
   profile?: number; // Seçilen süre profili (hizmetin profiles dizisindeki sıra)
   extraServiceIds?: string[]; // Ana hizmetin sonuna eklenen ek hizmetler (model fönü, kesim…)
+  note?: string; // Salonun notu (ör. arşivden aktarılan "teyit gerekli")
+  externalRef?: string; // Dış kaynaktaki numara (randevu grubu arşivi); tekrar aktarımı önler
   paidAmount?: number; // Salonda alınan ücret (TL); aylık cirolar bununla hesaplanır
 }
 
 // Randevu başına bir kez yapılan işler; aynı anda iki istek ikinci kez göndermesin diye işaretlenir.
 export type AppointmentFlag = "review" | "late";
+
+// Salonun eski kayıtlarından aktarılan ziyaret; randevu değildir (takvim, ciro ve mesajlara girmez).
+export interface CustomerHistoryEntry {
+  id: string;
+  businessId: string;
+  contact: string; // 905xxxxxxxxx
+  customerName?: string;
+  date: string; // YYYY-MM-DD
+  time?: string;
+  service?: string;
+  status?: string;
+  externalRef: string;
+}
+export type NewCustomerHistory = Omit<CustomerHistoryEntry, "id" | "businessId">;
 
 export type BookingRules = { maxConcurrent?: number };
 export type RescheduleChange = {
@@ -194,6 +210,8 @@ export type ConversationKey = Pick<Conversation, "businessId" | "channel" | "con
 export interface Store {
   findOrCreateConversation(input: ConversationKey & { contactName?: string }): Promise<Conversation>;
   getConversation(id: string): Promise<Conversation | undefined>;
+  addCustomerHistory(businessId: string, items: NewCustomerHistory[]): Promise<{ added: number; duplicates: number }>;
+  listCustomerHistory(businessId: string, contact: string): Promise<CustomerHistoryEntry[]>; // yeniden eskiye
   // Konuşma yoksa oluşturmaz (findOrCreateConversation'ın aksine).
   findConversation(key: ConversationKey): Promise<Conversation | undefined>;
   saveConversation(conversation: Conversation): Promise<void>;
@@ -298,6 +316,25 @@ export class InMemoryStore implements Store {
   private instagram: InstagramAccount[] = [];
   private evals: PhotoQuoteEval[] = [];
   private styles: StyleExample[] = [];
+
+  private history: CustomerHistoryEntry[] = [];
+
+  async addCustomerHistory(businessId: string, items: NewCustomerHistory[]) {
+    let added = 0;
+    for (const item of items) {
+      if (this.history.some((h) => h.businessId === businessId && h.externalRef === item.externalRef)) continue;
+      this.history.push({ ...item, id: randomUUID(), businessId });
+      added++;
+    }
+    return { added, duplicates: items.length - added };
+  }
+
+  async listCustomerHistory(businessId: string, contact: string) {
+    return this.history
+      .filter((h) => h.businessId === businessId && h.contact === contact)
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .map((h) => ({ ...h }));
+  }
 
   async findConversation(key: ConversationKey) {
     for (const c of this.conversations.values()) {

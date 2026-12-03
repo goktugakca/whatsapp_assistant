@@ -63,6 +63,26 @@ alter table conversations add column if not exists follow_up_at timestamptz;
 alter table appointments add column if not exists busy jsonb;
 alter table appointments add column if not exists profile integer;
 alter table appointments add column if not exists extra_service_ids text[];
+-- Salon notu ve dış kaynaktaki numara (ör. randevu grubu arşivindeki WA-1190); aynı kayıt iki kez aktarılmaz.
+alter table appointments add column if not exists note text;
+alter table appointments add column if not exists external_ref text;
+create unique index if not exists appointments_external_ref_idx on appointments (business_id, external_ref) where external_ref is not null;
+
+-- Salonun eski kayıtlarından müşteri geçmişi (randevu sayılmaz: takvimi, ciroyu ve mesajları etkilemez).
+create table if not exists customer_history (
+  id uuid primary key,
+  business_id text not null,
+  contact text not null,
+  customer_name text,
+  visit_date date not null,
+  visit_time text,
+  service text,
+  status text,
+  external_ref text not null,
+  created_at timestamptz not null default now(),
+  unique (business_id, external_ref)
+);
+create index if not exists customer_history_contact_idx on customer_history (business_id, contact, visit_date desc);
 
 -- Çakışma artık tüm aralık yerine uzmanın dolu dilimlerine ve salon kapasitesine göre,
 -- işletme kilidi altında uygulamada denetlenir (lib/schedule.ts). Eski aralık kısıtları kalkar.

@@ -8,14 +8,14 @@ import { PanelHeader } from "../panel-header";
 import { instagramAppConfig } from "@/lib/instagram";
 import { InstagramSection } from "./instagram-section";
 import { SettingsForm } from "./settings-form";
-import { applyGaragePresetAction } from "../actions";
+import { applyGaragePresetAction, importArchiveAction } from "../actions";
 import { ConfirmButton } from "../ui";
 
 export const metadata = { title: "Ayarlar · Sırada" };
 
 export default async function SettingsPage(props: PageProps<"/panel/ayarlar">) {
   await connection();
-  const { isletme, instagram, hazir } = await props.searchParams;
+  const { isletme, instagram, hazir, arsiv } = await props.searchParams;
   const { session, businessId } = await resolvePanelBusiness(isletme);
   const store = await getStore();
   const business = (await loadBusiness(store, businessId)) ?? businesses[0];
@@ -68,6 +68,21 @@ export default async function SettingsPage(props: PageProps<"/panel/ayarlar">) {
             >
               Hazır ayarı uygula
             </ConfirmButton>
+          </form>
+        </section>
+      )}
+      {session.isAdmin && (
+        <section className="mb-8 rounded-xl border border-border bg-card p-4 text-sm sm:p-6">
+          <h2 className="text-lg font-semibold">Eski randevu kayıtlarını içe aktar</h2>
+          <p className="mt-1 text-muted">
+            Yalnızca yönetici. JSON dosyası: geçmiş ziyaretler müşteri geçmişine (takvim, ciro ve mesajları etkilemez), önümüzdeki
+            randevular &ldquo;teyit gerekli&rdquo; notuyla takvime girer. Müşterilere mesaj gitmez; aynı dosya iki kez yüklenirse çift kayıt oluşmaz.
+          </p>
+          {typeof arsiv === "string" && <p role="status" className="mt-2 rounded-lg bg-bubble-out px-3 py-2">{arsiv.slice(0, 800)}</p>}
+          <form action={importArchiveAction} className="mt-3 flex flex-wrap items-center gap-2">
+            <input type="hidden" name="businessId" value={business.id} />
+            <input type="file" name="file" accept="application/json,.json" required className="text-sm" />
+            <button className="btn btn-sm">İçe aktar</button>
           </form>
         </section>
       )}

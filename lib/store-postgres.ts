@@ -15,6 +15,7 @@ import type {
   PanelUser,
   Conversation,
   ConversationKey,
+  NewCustomerHistory,
   Store,
   WaitlistEntry,
 } from "./store";
@@ -128,6 +129,8 @@ function toAppointment(r: Row): Appointment {
     busy: (r.busy as Appointment["busy"]) ?? undefined,
     profile: r.profile === null || r.profile === undefined ? undefined : Number(r.profile),
     extraServiceIds: (r.extra_service_ids as string[] | null) ?? undefined,
+    note: opt(r.note),
+    externalRef: opt(r.external_ref),
     paidAmount: r.paid_amount === null || r.paid_amount === undefined ? undefined : Number(r.paid_amount),
   };
 }
@@ -172,6 +175,39 @@ export class PostgresStore implements Store {
       [randomUUID(), input.businessId, input.channel, input.contact, input.contactName ?? null],
     );
     return toConversation(row);
+  }
+
+  async addCustomerHistory(businessId: string, items: NewCustomerHistory[]) {
+    let added = 0;
+    for (const item of items) {
+      const rows = await this.db.query(
+        `insert into customer_history (id, business_id, contact, customer_name, visit_date, visit_time, service, status, external_ref)
+         values ($1, $2, $3, $4, $5::date, $6, $7, $8, $9)
+         on conflict (business_id, external_ref) do nothing returning id`,
+        [randomUUID(), businessId, item.contact, item.customerName ?? null, item.date, item.time ?? null, item.service ?? null, item.status ?? null, item.externalRef],
+      );
+      added += rows.length;
+    }
+    return { added, duplicates: items.length - added };
+  }
+
+  async listCustomerHistory(businessId: string, contact: string) {
+    const rows = await this.db.query<Row>(
+      `select *, to_char(visit_date, 'YYYY-MM-DD') as visit_day from customer_history
+       where business_id = $1 and contact = $2 order by visit_date desc, visit_time desc nulls last limit 50`,
+      [businessId, contact],
+    );
+    return rows.map((r) => ({
+      id: String(r.id),
+      businessId: String(r.business_id),
+      contact: String(r.contact),
+      customerName: opt(r.customer_name),
+      date: String(r.visit_day),
+      time: opt(r.visit_time),
+      service: opt(r.service),
+      status: opt(r.status),
+      externalRef: String(r.external_ref),
+    }));
   }
 
   async findConversation(key: ConversationKey) {
@@ -335,8 +371,8 @@ export class PostgresStore implements Store {
       const [row] = await this.db.query<Row>(
         `insert into appointments
            (id, business_id, conversation_id, customer_name, contact, service_id, staff_id, start_at, end_at,
-            source, channel, quoted_price, busy, profile, extra_service_ids)
-         values ($1, $2, $3::uuid, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11, $12, $13::jsonb, $14, $15)
+            source, channel, quoted_price, busy, profile, extra_service_ids, note, external_ref)
+         values ($1, $2, $3::uuid, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10, $11, $12, $13::jsonb, $14, $15, $16, $17)
          returning *`,
         [
           randomUUID(),
@@ -354,6 +390,8 @@ export class PostgresStore implements Store {
           input.busy ? JSON.stringify(input.busy) : null,
           input.profile ?? null,
           input.extraServiceIds ?? null,
+          input.note ?? null,
+          input.externalRef ?? null,
         ],
       );
       return toAppointment(row);

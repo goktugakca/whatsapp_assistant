@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { businesses, loadBusiness, priceFor, type Business } from "@/lib/business";
 import { appUrl, toCard } from "@/lib/calendar";
 import { feedToken } from "@/lib/calendar-feed";
-import { getStore, type Appointment, type Conversation, type Store } from "@/lib/store";
+import { getStore, type Appointment, type Conversation, type CustomerHistoryEntry, type Store } from "@/lib/store";
 import { verticals } from "@/lib/verticals";
 import { formatPattern, serviceProfiles } from "@/lib/schedule";
 import { isDate, localDate, localMinutes, mondayOf, weekDays, addDays } from "@/lib/week";
@@ -61,6 +61,7 @@ type CustomerDetail = {
   paidTotal: number;
   consent?: "pending" | "yes" | "no";
   lead?: Conversation["lead"];
+  history: CustomerHistoryEntry[]; // Salonun eski kayıtları (arşivden)
 };
 
 async function customerDetail(store: Store, businessId: string, appointment: Appointment): Promise<CustomerDetail> {
@@ -83,6 +84,7 @@ async function customerDetail(store: Store, businessId: string, appointment: App
     paidTotal: all.reduce((sum, a) => sum + (a.paidAmount ?? 0), 0) + (appointment.paidAmount ?? 0),
     consent: conversation?.marketingConsent,
     lead: conversation?.lead,
+    history: /^\d{10,15}$/.test(appointment.contact) ? await store.listCustomerHistory(businessId, appointment.contact) : [],
   };
 }
 
@@ -314,6 +316,7 @@ export default async function CalendarPage(props: PageProps<"/panel/takvim">) {
                         {card.staffName ? ` · ${card.staffName}` : ""} · {a.source === "panel" ? "elle eklendi" : a.channel === "instagram" ? "Instagram'dan alındı" : "WhatsApp'tan alındı"}
                         {a.reminderSentAt ? " · 🔔 hatırlatıldı" : ""}
                       </p>
+                      {a.note && <p className="text-xs text-muted">Not: {a.note}</p>}
                       {a.quotedPrice && a.paidAmount === undefined && (
                         <p className="text-xs text-muted">Söylenen fiyat: {a.quotedPrice}</p>
                       )}
@@ -466,7 +469,7 @@ function AppointmentDetail({
         <div>
           <dt className="text-xs text-muted">Önceki ziyaret</dt>
           <dd>
-            {detail.visits === 0 ? "İlk ziyareti" : `${detail.visits} kez geldi${detail.lastVisit ? ` · son: ${fullDate.format(new Date(detail.lastVisit))}` : ""}`}
+            {detail.visits === 0 ? (detail.history.length > 0 ? "Sistemde ilk; salon kayıtlarında eski müşteri" : "İlk ziyareti") : `${detail.visits} kez geldi${detail.lastVisit ? ` · son: ${fullDate.format(new Date(detail.lastVisit))}` : ""}`}
             {detail.upcoming > 0 ? ` · ${detail.upcoming} başka randevusu var` : ""}
           </dd>
         </div>
@@ -482,6 +485,28 @@ function AppointmentDetail({
           <dt className="text-xs text-muted">Ticari ileti onayı</dt>
           <dd>{consentText}</dd>
         </div>
+        {a.note && (
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-muted">Randevu notu</dt>
+            <dd>{a.note}</dd>
+          </div>
+        )}
+        {detail.history.length > 0 && (
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-muted">Salonun eski kayıtları ({detail.history.length}; geliş doğrulanmadı)</dt>
+            <dd>
+              <ul className="mt-1 space-y-0.5">
+                {detail.history.slice(0, 6).map((h) => (
+                  <li key={h.id}>
+                    {fullDate.format(new Date(`${h.date}T12:00:00+03:00`))}
+                    {h.time ? ` ${h.time}` : ""} · {h.service ?? "işlem belirtilmemiş"}
+                    {h.status && /GELMED|DEĞİŞ/.test(h.status) ? <span className="text-muted"> ({h.status.toLocaleLowerCase("tr")})</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        )}
         {detail.lead?.notes && (
           <div className="sm:col-span-2">
             <dt className="text-xs text-muted">Not</dt>

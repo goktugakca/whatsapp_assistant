@@ -9,7 +9,8 @@ import { busyIntervals, pickProfile, totalMinutes } from "@/lib/schedule";
 import { loadBusiness, phoneNumberIdFor, priceFor } from "@/lib/business";
 import { validateBusiness } from "@/lib/business-schema";
 import { applyGaragePreset } from "@/lib/businesses/garage-ankara-preset";
-import { assertBusinessAccess } from "@/lib/dal";
+import { assertBusinessAccess, requireAdmin } from "@/lib/dal";
+import { importArchive } from "@/lib/archive-import";
 import { normalizePhone } from "@/lib/phone";
 import { fetchPageText } from "@/lib/fetch-page";
 import { sendLateNotice } from "@/lib/followups";
@@ -106,6 +107,30 @@ export async function saveBusinessSettings(_prev: SettingsState, formData: FormD
   revalidatePath("/panel", "layout");
   revalidatePath("/demo");
   return { ok: true, message: "Kaydedildi. Asistan bir sonraki mesajdan itibaren yeni bilgileri kullanır." };
+}
+
+// Salonun eski randevu kayıtlarını (JSON) içe aktarır; yalnızca yönetici (lib/archive-import.ts).
+export async function importArchiveAction(formData: FormData) {
+  await requireAdmin();
+  const businessId = z.string().parse(formData.get("businessId"));
+  const back = `/panel/ayarlar?isletme=${encodeURIComponent(businessId)}`;
+  const file = formData.get("file");
+  const store = await getStore();
+  const business = await loadBusiness(store, businessId);
+  if (!business || !(file instanceof File) || file.size === 0 || file.size > 5_000_000) {
+    redirect(`${back}&arsiv=${encodeURIComponent("Dosya okunamadı (en fazla 5 MB JSON).")}`);
+  }
+  let message: string;
+  try {
+    const r = await importArchive(store, business, JSON.parse(await file.text()));
+    message = `Arşiv aktarıldı: ${r.historyAdded} geçmiş kayıt eklendi (${r.historyDuplicates} zaten vardı), ${r.upcomingAdded} randevu takvime girdi.${
+      r.upcomingSkipped.length ? ` Atlanan: ${r.upcomingSkipped.map((x) => `${x.ref} (${x.reason})`).join(", ")}.` : ""
+    }`;
+  } catch (error) {
+    message = `Aktarılamadı: ${(error as Error).message.slice(0, 300)}`;
+  }
+  revalidatePath("/panel", "layout");
+  redirect(`${back}&arsiv=${encodeURIComponent(message)}`);
 }
 
 // Garage Ankara'nın süre tablosunu, uzmanlarını ve konuşma kurallarını mevcut kayda işler
