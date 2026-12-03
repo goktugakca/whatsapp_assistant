@@ -28,6 +28,7 @@ const archive = {
   upcoming: [
     { ref: "WA-1190", start: "2026-12-04T13:00:00+03:00", serviceId: "dip", extraServiceIds: ["kesim"], customerName: "Betül", contact: "05320000000", note: "Teyit gerekli" },
     { ref: "WA-1999", start: "2026-12-04T15:00:00+03:00", serviceId: "yok", customerName: "X" },
+    { ref: "WA-1213", start: "2026-12-04T13:30:00+03:00", serviceId: "kesim", customerName: "Zeynep" }, // ustasız, ötekiyle çakışır
   ],
 };
 
@@ -51,14 +52,14 @@ describe.each([
 
   it("geçmişi müşteri geçmişine, planlıları ustasız takvime ekler; ikinci yükleme çift kayıt yapmaz", async () => {
     const first = await importArchive(store, salon, archive);
-    expect(first).toMatchObject({ historyAdded: 2, historyDuplicates: 0, upcomingAdded: 1 });
+    expect(first).toMatchObject({ historyAdded: 2, historyDuplicates: 0, upcomingAdded: 2 });
     expect(first.upcomingSkipped).toEqual([{ ref: "WA-1999", reason: "hizmet bulunamadı: yok" }]);
 
     const history = await store.listCustomerHistory(salon.id, "905321112233");
     expect(history.map((h) => h.date)).toEqual(["2026-10-01", "2026-07-15"]);
     expect(history[1]).toMatchObject({ customerName: "Gizem", time: "10:00", service: "Ombre", externalRef: "WA-0011" });
 
-    const [a] = await store.listAppointments(salon.id);
+    const [a] = (await store.listAppointments(salon.id)).filter((x) => x.externalRef === "WA-1190");
     expect(a).toMatchObject({ customerName: "Betül", contact: "905320000000", note: "Teyit gerekli", externalRef: "WA-1190", extraServiceIds: ["kesim"] });
     expect(a.staffId).toBeUndefined();
     expect(Date.parse(a.end) - Date.parse(a.start)).toBe(135 * 60_000);
@@ -66,7 +67,7 @@ describe.each([
     const again = await importArchive(store, salon, archive);
     expect(again).toMatchObject({ historyAdded: 0, historyDuplicates: 2, upcomingAdded: 0 });
     expect(again.upcomingSkipped[0]).toEqual({ ref: "WA-1190", reason: "zaten aktarılmış" });
-    expect(await store.listAppointments(salon.id)).toHaveLength(1);
+    expect(await store.listAppointments(salon.id)).toHaveLength(2);
   });
 
   it("ustasız aktarılan randevu ustayı bloke etmez ama salon kapasitesini doldurur", async () => {

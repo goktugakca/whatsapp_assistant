@@ -88,7 +88,9 @@ export interface CustomerHistoryEntry {
 }
 export type NewCustomerHistory = Omit<CustomerHistoryEntry, "id" | "businessId">;
 
-export type BookingRules = { maxConcurrent?: number };
+// unassigned: ustası belli olmayan kayıt (arşivden aktarılan); hiçbir ustayı ve diğer ustasız
+// kayıtları bloke etmez, yalnızca salon kapasitesine sayılır.
+export type BookingRules = { maxConcurrent?: number; unassigned?: boolean };
 export type RescheduleChange = {
   start: string;
   end: string;
@@ -110,10 +112,12 @@ export function movedBusy(a: Pick<Appointment, "start" | "busy">, change: Resche
 const busyMs = (busy: { start: string; end: string }[] | undefined, start: string, end: string): [number, number][] =>
   (busy && busy.length > 0 ? busy : [{ start, end }]).map((b) => [Date.parse(b.start), Date.parse(b.end)]);
 
+const UNASSIGNED = "\u0000ustasız"; // Hiçbir kaydın kaynağı olamayacak kimlik
+
 export function appointmentFits(existing: Appointment[], candidate: { start: string; end: string; staffId?: string; busy?: { start: string; end: string }[] }, rules?: BookingRules) {
   return fits({
     existing: existing.filter((a) => !a.cancelledAt && overlaps(a, candidate)),
-    staffId: candidate.staffId,
+    staffId: rules?.unassigned ? UNASSIGNED : candidate.staffId,
     startMs: Date.parse(candidate.start),
     endMs: Date.parse(candidate.end),
     busy: busyMs(candidate.busy, candidate.start, candidate.end),

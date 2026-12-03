@@ -109,7 +109,7 @@ export async function importArchive(store: Store, business: Business, raw: unkno
       extraServiceIds: extras.length > 0 ? extras : undefined,
       note: u.note ?? undefined,
       externalRef: u.ref,
-    });
+    }, staffId ? undefined : { unassigned: true });
     // Ustası belli kayıt o ustanın dolu saatine denk gelirse salon kaydı yine de korunmalı: ustasız ekle.
     if (!appointment && staffId) {
       const fallback = await store.addAppointmentIfFree({
@@ -124,7 +124,7 @@ export async function importArchive(store: Store, business: Business, raw: unkno
         profile: pickProfile(service, u.profile).index,
         note: `${u.note ?? ""} (Usta çakışıyor, ustasız eklendi)`.trim(),
         externalRef: u.ref,
-      });
+      }, { unassigned: true });
       if (fallback) {
         result.upcomingAdded++;
         continue;
