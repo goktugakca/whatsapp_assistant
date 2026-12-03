@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { parseInboundMessages, verifySignature } from "@/lib/whatsapp";
+import { cleanToken, parseInboundMessages, verifySignature } from "@/lib/whatsapp";
 
 describe("verifySignature", () => {
   const secret = "test-secret";
@@ -64,5 +64,14 @@ describe("parseInboundMessages", () => {
   it("başka nesne tiplerini yok sayar", () => {
     expect(parseInboundMessages({ object: "page" })).toEqual([]);
     expect(parseInboundMessages(null)).toEqual([]);
+  });
+});
+
+describe("WhatsApp erişim anahtarı", () => {
+  it("boşluk, satır sonu, tırnak ve Bearer önekini atar; ASCII dışı karakteri reddeder", () => {
+    expect(cleanToken(" Bearer EAAabc123\n")).toEqual({ token: "EAAabc123" });
+    expect(cleanToken('"EAA​abc"')).toEqual({ token: "EAAabc" });
+    expect(cleanToken("EAAabc…xyz").problem).toContain("geçersiz karakter");
+    expect(cleanToken(undefined).problem).toBe("tanımlı değil");
   });
 });

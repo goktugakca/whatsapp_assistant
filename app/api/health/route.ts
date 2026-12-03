@@ -1,3 +1,4 @@
+import { cleanToken } from "@/lib/whatsapp";
 import { connection } from "next/server";
 import { getStore } from "@/lib/store";
 import { PostgresStore } from "@/lib/store-postgres";
@@ -25,8 +26,9 @@ export async function GET() {
     databaseError,
     anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
     whatsapp: Boolean(
-      process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN,
+      cleanToken(process.env.WHATSAPP_ACCESS_TOKEN).token && process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN,
     ),
+    whatsappTokenProblem: cleanToken(process.env.WHATSAPP_ACCESS_TOKEN).problem,
     instagram: Boolean(process.env.INSTAGRAM_APP_ID && process.env.INSTAGRAM_APP_SECRET),
     panelPassword: Boolean(process.env.PANEL_PASSWORD),
     // Üretimde her biri ayrı tanımlı olmalı; yoksa PANEL_PASSWORD'den türetilir ve şifre
