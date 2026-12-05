@@ -5,7 +5,8 @@ zekâ resepsiyonisti (Next.js 16.4.6, Neon Postgres, Anthropic SDK). Kodun tamam
 eksikler listesi `docs/eksikler.md`.
 
 ## Canlı ortam
-- Adres: **https://sirada.akcalabs.com** (DNS Cloudflare'de, `sirada` CNAME → Vercel, DNS only).
+- Adres: **https://karsila.tr** (5 Aralık'tan beri; DNS Cloudflare'de `karsila.tr` zone'u, `@` ve `www` CNAME → Vercel,
+  DNS only; `www` → apex 308). Eski `sirada.akcalabs.com` aynı projeye bağlı, çalışmaya devam ediyor.
   Eski `whatsapp-assistant-phi-ecru.vercel.app` hâlâ çalışıyor ama Meta adresleri yeni alan adında.
 - Vercel projesi `whatsapp-assistant`; `main`'e push otomatik yayına alır. Derlemede
   `scripts/migrate.mjs` şemayı (`lib/db/schema.sql`) uygular.
@@ -14,8 +15,9 @@ eksikler listesi `docs/eksikler.md`.
   İşletme kullanıcıları yalnız kendi işletmesini görür; **Şifre** bağlantısından kendi şifresini
   değiştirir (diğer cihazlardaki oturumlar kapanır).
 - Meta (Sırada Asistan uygulaması, Sırada işletme portföyü):
-  - WhatsApp ve Instagram webhook'ları ile Instagram yönlendirme/silme adresleri `sirada.akcalabs.com`'da.
-    Verify token 24 Kasım'da yenilendi (Vercel'de `WHATSAPP_VERIFY_TOKEN`).
+  - Webhook'lar, Instagram yönlendirme/deauthorize/veri silme, gizlilik adresleri `karsila.tr`'de (5 Aralık).
+    Instagram redirect listesinde eski adresler de duruyor. Verify token 5 Aralık'ta yenilendi (Vercel'de
+    `WHATSAPP_VERIFY_TOKEN`, sensitive; değeri kullanıcının şifre yöneticisinde). `APP_URL` = `https://karsila.tr`.
   - `WHATSAPP_ACCESS_TOKEN`: **sirada-sistem** sistem kullanıcısının süresiz jetonu (4 Aralık).
     Sistem kullanıcısına Sırada Asistan ve Test WhatsApp Account atandı.
   - Numara hâlâ Meta'nın **test numarası** (+1 555…); yalnız izinli 5 alıcıya yazabilir.
