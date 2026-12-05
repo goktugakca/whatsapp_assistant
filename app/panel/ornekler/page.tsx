@@ -11,7 +11,7 @@ import { buildQualityReport } from "@/lib/import-quality";
 import { ImportChats } from "./import-chats";
 import { ImportScreenshots } from "./import-screenshots";
 
-export const metadata = { title: "Geçmiş yazışmalar · Sırada" };
+export const metadata = { title: "Geçmiş yazışmalar · Karşıla" };
 // Ekran görüntüsü okuma (görsel model) birkaç ekran için onlarca saniye sürebilir.
 export const maxDuration = 120;
 

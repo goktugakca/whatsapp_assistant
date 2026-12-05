@@ -31,7 +31,7 @@ export async function notifyHandoff(
       await (deps.sendText ?? sendText)({
         phoneNumberId,
         to,
-        text: `Sırada: ${who} sizi bekliyor. ${reason}. Panelden yanıtlayın.`,
+        text: `Karşıla: ${who} sizi bekliyor. ${reason}. Panelden yanıtlayın.`,
       });
     }
     return true;

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Sırada: çizgili randevu defteri sayfası ve mavi tükenmezle atılmış tik -->
+  <!-- Karşıla: çizgili randevu defteri sayfası ve mavi tükenmezle atılmış tik -->
   <rect x="6" y="4" width="52" height="56" rx="8" fill="#ffffff" stroke="#d3ddef" stroke-width="2"/>
   <path d="M6 20h52M6 32h52M6 44h52" stroke="#d3ddef" stroke-width="2"/>
   <path d="M19 4v56" stroke="#e8738a" stroke-width="3"/>

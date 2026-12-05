@@ -14,7 +14,7 @@ import { cancelAppointmentAction, changeProfileAction, setPaidAction } from "../
 import { ManualAppointmentForm } from "./manual-appointment-form";
 import { ConfirmButton, ScrollToColumn } from "../ui";
 
-export const metadata = { title: "Takvim · Sırada" };
+export const metadata = { title: "Takvim · Karşıla" };
 
 const DAY_NAMES = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 const HOUR_HEIGHT = 64; // px

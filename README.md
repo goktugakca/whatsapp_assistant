@@ -1,8 +1,8 @@
-# Sırada (karsila)
+# Karşıla
 
 Randevuyla çalışan işletmelerin (kuaför, berber, tırnak salonu, güzellik merkezi, klinik) WhatsApp'ına gelen müşteri mesajlarını 7/24 yanıtlayan, boş saatleri çalışan bazında bulan, randevu oluşturan ve gerektiğinde konuşmayı işletmeye devreden yapay zekâ asistanı.
 
-> Ürün adı "Sırada". Meta'nın marka kuralları gereği ürün adında "WhatsApp" kullanılmamalı.
+> Ürün adı "Karşıla". Meta'nın marka kuralları gereği ürün adında "WhatsApp" kullanılmamalı.
 
 ## Ne var?
 
@@ -183,7 +183,7 @@ tek tek görülür. Sonuç `photo_quote_evals` tablosunda saklanır.
 ```bash
 cd video && npm install
 npm run studio   # tarayıcıda önizleme ve düzenleme
-npm run render   # out/sirada-reklam.mp4
+npm run render   # out/karsila-reklam.mp4
 ```
 
 Metinler ve zamanlamalar `video/src/Reklam.tsx` içinde. Yazı tipleri `video/public/fonts` altında, böylece internet olmadan da aynı görüntü çıkar.

@@ -8,7 +8,7 @@ import { getStore } from "@/lib/store";
 import { PanelHeader } from "../../panel-header";
 import { RunEvalButton } from "./run-button";
 
-export const metadata = { title: "Fiyat sınavı · Sırada" };
+export const metadata = { title: "Fiyat sınavı · Karşıla" };
 
 const dateFmt = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const pct = (n: number, d: number) => (d === 0 ? "–" : `%${Math.round((100 * n) / d)}`);

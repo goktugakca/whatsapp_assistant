@@ -11,7 +11,7 @@ import { SettingsForm } from "./settings-form";
 import { applyGaragePresetAction, importArchiveAction } from "../actions";
 import { ConfirmButton } from "../ui";
 
-export const metadata = { title: "Ayarlar · Sırada" };
+export const metadata = { title: "Ayarlar · Karşıla" };
 
 export default async function SettingsPage(props: PageProps<"/panel/ayarlar">) {
   await connection();

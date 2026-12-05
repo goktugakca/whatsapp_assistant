@@ -74,7 +74,7 @@ export async function fetchPageText(raw: string, fetchImpl: typeof fetch = fetch
       res = await fetchImpl(url, {
         redirect: "manual",
         signal: controller.signal,
-        headers: { "user-agent": "Mozilla/5.0 (compatible; SiradaBot/1.0; +https://sirada.app)", accept: "text/html,*/*" },
+        headers: { "user-agent": "Mozilla/5.0 (compatible; KarsilaBot/1.0; +https://karsila.tr)", accept: "text/html,*/*" },
       });
       if (res.status >= 300 && res.status < 400) {
         const next = res.headers.get("location");

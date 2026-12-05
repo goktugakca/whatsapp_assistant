@@ -5,7 +5,7 @@ import { demoExamples } from "@/lib/demo-examples";
 import { BusinessPicker } from "../business-picker";
 import { DemoChat } from "./demo-chat";
 
-export const metadata = { title: "Canlı demo · Sırada" };
+export const metadata = { title: "Canlı demo · Karşıla" };
 
 export default async function DemoPage(props: PageProps<"/demo">) {
   const { isletme } = await props.searchParams;
@@ -16,7 +16,7 @@ export default async function DemoPage(props: PageProps<"/demo">) {
     <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border pb-3">
         <Link href="/" className="hand text-[34px] font-bold leading-none">
-          Sırada
+          Karşıla
         </Link>
         <BusinessPicker basePath="/demo" currentId={business.id} />
       </header>

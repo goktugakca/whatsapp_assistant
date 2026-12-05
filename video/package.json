@@ -1,10 +1,10 @@
 {
-  "name": "sirada-video",
+  "name": "karsila-video",
   "private": true,
-  "description": "Sırada tanıtım filmi (Remotion). Ana uygulamadan bağımsız.",
+  "description": "Karşıla tanıtım filmi (Remotion). Ana uygulamadan bağımsız.",
   "scripts": {
     "studio": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts Reklam out/sirada-reklam.mp4",
+    "render": "remotion render src/index.ts Reklam out/karsila-reklam.mp4",
     "typecheck": "tsc"
   },
   "dependencies": {

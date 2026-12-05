@@ -7,7 +7,7 @@ import { PanelHeader } from "../panel-header";
 import { deletePanelUser } from "./actions";
 import { CreateUserForm } from "./create-user-form";
 
-export const metadata = { title: "Kullanıcılar · Sırada" };
+export const metadata = { title: "Kullanıcılar · Karşıla" };
 
 const dateFmt = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "medium" });
 

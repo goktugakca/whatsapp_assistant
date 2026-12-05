@@ -5,7 +5,7 @@ import { businesses } from "@/lib/business";
 import { PanelHeader } from "../panel-header";
 import { PasswordForm } from "./password-form";
 
-export const metadata = { title: "Şifre · Sırada" };
+export const metadata = { title: "Şifre · Karşıla" };
 
 export default async function PasswordPage() {
   await connection();

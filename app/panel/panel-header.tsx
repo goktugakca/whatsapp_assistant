@@ -17,7 +17,7 @@ export function PanelHeader({
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
       <div className="flex flex-wrap items-center gap-4">
         <Link href="/panel" className="hand text-[34px] font-bold leading-none">
-          Sırada
+          Karşıla
         </Link>
         {session.isAdmin && (
           <BusinessPicker basePath={basePath} currentId={businessId} businesses={visibleBusinesses(session)} />

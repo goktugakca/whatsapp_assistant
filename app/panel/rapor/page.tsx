@@ -8,7 +8,7 @@ import { verticals } from "@/lib/verticals";
 import { PanelHeader } from "../panel-header";
 import { PrintButton } from "./print-button";
 
-export const metadata = { title: "Aylık özet · Sırada" };
+export const metadata = { title: "Aylık özet · Karşıla" };
 
 const PERIODS = [7, 30, 90] as const;
 
@@ -71,7 +71,7 @@ export default async function ReportPage(props: PageProps<"/panel/rapor">) {
 
       <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="hand text-2xl">Sırada · pilot raporu</p>
+          <p className="hand text-2xl">Karşıla · pilot raporu</p>
           <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight">{business.name}</h1>
           <p className="text-sm text-muted">
             {verticals[business.type].label} · {dayFmt.format(from)} – {dayFmt.format(to)} ({days} gün)

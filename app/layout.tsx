@@ -14,7 +14,7 @@ const caveat = Caveat({
 });
 
 export const metadata: Metadata = {
-  title: "Sırada: Siz yokken de WhatsApp'tan randevu alan asistan",
+  title: "Karşıla: Siz yokken de WhatsApp'tan randevu alan asistan",
   description:
     "Kuaför, berber, tırnak salonu ve kliniklerin WhatsApp'ına gelen mesajları 7/24 yanıtlayan ve randevu oluşturan yapay zekâ asistanı.",
 };

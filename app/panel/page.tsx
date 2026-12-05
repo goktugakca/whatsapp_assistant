@@ -9,7 +9,7 @@ import { blockConversation, resumeAssistant, sendLateNoticeAction, sendStaffRepl
 import { ConfirmButton, ScrollToBottom } from "./ui";
 import { dueForLastNudge } from "@/lib/dm-followup";
 
-export const metadata = { title: "Panel · Sırada" };
+export const metadata = { title: "Panel · Karşıla" };
 
 const timeFmt = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "Europe/Istanbul",

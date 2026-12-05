@@ -3,7 +3,7 @@ import { AbsoluteFill, interpolate, Sequence, useCurrentFrame, useVideoConfig } 
 import { Appear, Caption, Check, Handwrite, Marker, Note, Ruled, useAppear } from "./parts";
 import { color, font, s } from "./theme";
 
-// Sırada tanıtım filmi, 9:16. Hikâye: salon kapanmışken gelen mesajı asistan cevaplar,
+// Karşıla tanıtım filmi, 9:16. Hikâye: salon kapanmışken gelen mesajı asistan cevaplar,
 // randevuyu deftere yazar, bir gün önce hatırlatır. Örnek işletme ve kişiler uydurmadır.
 
 // Sahneler art arda; üst üste binmezler (karışık görünüyordu).
@@ -328,7 +328,7 @@ function End() {
   return (
     <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", padding: 90 }}>
       <Handwrite at={0} duration={18} style={{ fontSize: 200, fontWeight: 700, lineHeight: 1 }}>
-        Sırada
+        Karşıla
       </Handwrite>
       <Appear at={s(0.7)} style={{ marginTop: 60 }}>
         <div style={{ fontSize: 92, fontWeight: 600, lineHeight: 1.08, letterSpacing: -2, color: color.ink, textAlign: "center" }}>

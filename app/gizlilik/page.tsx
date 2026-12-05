@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Gizlilik politikası · Sırada",
-  description: "Sırada WhatsApp randevu asistanının hangi verileri neden işlediği ve verilerin nasıl silindiği.",
+  title: "Gizlilik politikası · Karşıla",
+  description: "Karşıla WhatsApp randevu asistanının hangi verileri neden işlediği ve verilerin nasıl silindiği.",
 };
 
 // Meta, uygulamayı yayınlamak için herkese açık bir gizlilik politikası ve veri silme
@@ -26,7 +26,7 @@ export default function PrivacyPage() {
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6">
       <Link href="/" className="text-sm text-muted">
-        ← Sırada
+        ← Karşıla
       </Link>
       <h1 className="mt-4 text-3xl font-bold">Gizlilik politikası</h1>
       <p className="mt-2 text-sm text-muted">Son güncelleme: 27 Ekim 2026</p>
@@ -34,10 +34,10 @@ export default function PrivacyPage() {
       <div className="mt-8 space-y-8 text-sm leading-6">
         <section>
           <p>
-            Sırada, işletmelerin (kuaför, berber, tırnak salonu, klinik vb.) WhatsApp hattına gelen mesajları
+            Karşıla, işletmelerin (kuaför, berber, tırnak salonu, klinik vb.) WhatsApp hattına gelen mesajları
             yanıtlayan ve randevu oluşturan bir yapay zekâ asistanıdır. Bu metin, asistanla yazışan müşterilerin ve
             paneli kullanan işletmelerin verilerinin nasıl işlendiğini açıklar. Müşteri verileri bakımından veri
-            sorumlusu ilgili işletmedir; Sırada bu verileri işletme adına işler.
+            sorumlusu ilgili işletmedir; Karşıla bu verileri işletme adına işler.
           </p>
         </section>
 
