@@ -1,0 +1,37 @@
+# Saatlik 23. saat takip görevi (/api/cron/takip, lib/dm-followup.ts).
+# Vercel Hobby planı yalnızca günlük cron'a izin verdiği için saatlik tetikleme buradan yapılır.
+# Gerekenler (depo → Settings → Secrets and variables → Actions):
+#   - Secret  CRON_SECRET: Vercel'deki CRON_SECRET ile aynı değer.
+#   - Variable APP_URL (isteğe bağlı): canlı adres; yoksa https://sirada.akcalabs.com.
+# Takip penceresi 22–23,5 saat; GitHub zamanlanmış görevleri birkaç dakika gecikebilir, saatlik
+# çalıştırma her konuşmayı en az bir kez yakalar. Dakika 17 seçildi (saat başı yoğunluğundan kaçınmak için).
+name: Saatlik takip
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: takip
+  cancel-in-progress: false
+
+jobs:
+  takip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Takip görevini tetikle
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://sirada.akcalabs.com' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::CRON_SECRET secret'ı tanımlı değil"
+            exit 1
+          fi
+          curl --silent --show-error --fail-with-body --max-time 320 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/takip"
