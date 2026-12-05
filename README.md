@@ -1,4 +1,4 @@
-# Sırada (whatsapp_assistant)
+# Sırada (karsila)
 
 Randevuyla çalışan işletmelerin (kuaför, berber, tırnak salonu, güzellik merkezi, klinik) WhatsApp'ına gelen müşteri mesajlarını 7/24 yanıtlayan, boş saatleri çalışan bazında bulan, randevu oluşturan ve gerektiğinde konuşmayı işletmeye devreden yapay zekâ asistanı.
 
@@ -74,7 +74,7 @@ npm run build
 
 ## Vercel'e yayınlama
 
-1. [vercel.com](https://vercel.com)'da GitHub ile giriş yapın → **Add New… → Project** → `whatsapp_assistant` reposunu **Import** edin. Framework otomatik olarak Next.js seçilir; başka ayar gerekmez.
+1. [vercel.com](https://vercel.com)'da GitHub ile giriş yapın → **Add New… → Project** → `karsila` reposunu **Import** edin. Framework otomatik olarak Next.js seçilir; başka ayar gerekmez.
 2. **Environment Variables** bölümüne ekleyin:
    - `DATABASE_URL` (Neon, `-pooler` içeren adres)
    - `DATABASE_URL_UNPOOLED` (Neon, `-pooler` içermeyen adres)
