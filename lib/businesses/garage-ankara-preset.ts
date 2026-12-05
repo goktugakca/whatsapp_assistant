@@ -2,8 +2,9 @@ import type { Business, Service, Staff } from "../business";
 import { slugify } from "../business-schema";
 
 // Garage Ankara'nın süre tablosu, uzmanları ve konuşma kuralları. Panelde Ayarlar'daki
-// "Garage hazır ayarını uygula" ile mevcut kayda işlenir (applyPreset): fiyatlar ve var olan
-// hizmet kimlikleri korunur, yalnızca süre şablonları, uzmanlar ve kurallar güncellenir.
+// "Garage hazır ayarını uygula" ile mevcut kayda işlenir (applyPreset): var olan hizmet kimlikleri
+// korunur; süre şablonları, uzmanlar, çalışma saatleri ve kurallar güncellenir. Salonun sitesindeki
+// fiyat listesinde (garagePriceList) olan hizmetlerin fiyatı oradan yazılır; diğerleri korunur.
 //
 // Şablon: D = uzman dolu, A = müşteri bekliyor (uzman boşta). Birden fazlaysa ilki kısa, sonuncusu
 // uzun profil. Kaynak: salonun gönderdiği süre tablosu (Kasım 2026).
@@ -16,8 +17,47 @@ interface PresetService {
   group: Group;
   profiles: string[];
   description?: string;
-  price?: string; // Yalnızca mevcut fiyat boşsa yazılır
+  price?: string; // Yalnızca mevcut fiyat boşsa yazılır (sitedeki liste bunu ezer)
 }
+
+// Salonun sitesindeki güncel fiyat listesi (garagehairankara.com/fiyat-listesi.html, 5 Aralık 2026).
+// Kademeler saçın uzunluğu, yoğunluğu ve uygulanacak tekniğe göre seçilir. Hazır ayar uygulanınca
+// bu hizmetlerin fiyatı buradan yazılır (panelde elle girilmiş eski fiyatın üstüne).
+const KADEME = "(saçın uzunluğu ve yoğunluğuna göre)";
+const ONCE_GORUSME = "Net fiyat randevu öncesi görüşmede belirlenir";
+export const garagePriceList: Record<string, string> = {
+  "Fön": `1.200 / 1.600 TL ${KADEME}`,
+  "Maşa": "2.500 TL",
+  "Örgü": `3.000 / 4.500 / 6.000 TL ${KADEME}`,
+  "Topuz": `3.000 / 4.500 / 6.000 TL ${KADEME}`,
+  "Saç kesimi": `4.000 / 5.000 / 6.000 / 7.000 TL ${KADEME}, fön dahil`,
+  "Cila": `3.980 / 5.980 TL ${KADEME}`,
+  "Dip boya": "5.000 / 7.000 TL (dip uzunluğu ve yoğunluğa göre)",
+  "Transparan boya": `5.000 / 7.000 TL ${KADEME}`,
+  "Geçiş": `4.980 / 6.980 TL ${KADEME}`,
+  "Pigmentasyon": `5.980 / 7.980 / 9.980 TL ${KADEME}`,
+  "Bütün boya": `5.980 / 7.980 / 9.980 TL ${KADEME}`,
+  "Renk açma / renk kırma": `6.980 / 8.980 / 10.980 TL ${KADEME}`,
+  "Brushlight": `7.980 / 9.980 / 11.980 TL ${KADEME}`,
+  "Desertred": `7.980 / 11.980 TL ${KADEME}`,
+  "Kurşuni (hazır açık zeminde tonlama)": `7.980 / 11.980 TL ${KADEME}`,
+  "Facelight": `9.980 / 11.980 TL ${KADEME}`,
+  "Highlight / lowlight / balyaj": `9.980 / 11.980 / 13.980 TL ${KADEME}`,
+  "Paket / röfle": `9.980 / 11.980 / 13.980 TL ${KADEME}`,
+  "Bant kaynak (yeni uygulama)": "Bir çift 1.140 / 1.440 / 1.640 TL (uzunluğa göre)",
+  "Sakinleştirici bakım": `5.500 / 6.500 / 7.500 TL ${KADEME}; 990 TL değerinde sülfatsız Super Wash şampuan hediye`,
+  "Düzleştirici bakım": `7.500 / 8.500 / 9.500 TL ${KADEME}`,
+  "Organik bakım": `4.000 / 5.000 / 6.000 TL ${KADEME}`,
+  "Mikro kaynak (yeni uygulama)": ONCE_GORUSME,
+  "Gelin saçı": ONCE_GORUSME,
+  "Gelin makyajı": ONCE_GORUSME,
+  "Manikür": "1.600 TL",
+  "Pedikür": "1.900 TL",
+  "Kaş açma / boyama": "1.500 / 2.500 TL (açma / boyama)",
+};
+
+// Her gün 08:00–19:00 (salonun bildirdiği, 5 Aralık 2026).
+export const garageWorkingHours = ([0, 1, 2, 3, 4, 5, 6] as const).map((day) => ({ day, open: "08:00", close: "19:00" }));
 
 export const garagePresetServices: PresetService[] = [
   // KESİM VE ŞEKİLLENDİRME (tamamı D)
@@ -31,7 +71,6 @@ export const garagePresetServices: PresetService[] = [
     group: "styling",
     profiles: ["D30", "D45"],
     description: "Yüz hattına ve saç yapısına göre kişiye özel kesim, fön dahil.",
-    price: "4.000–6.000 TL (fön dahil)",
   },
   { name: "Kahkül kesimi", aliases: ["kahkül", "kahkul", "perçem"], group: "styling", profiles: ["D15", "D20"] },
   {
@@ -56,7 +95,6 @@ export const garagePresetServices: PresetService[] = [
     group: "color",
     profiles: ["D55 A20 D45", "D80 A30 D70"],
     description: "Kendi renk korunur, saça yalnızca ışık ve hareket eklenir; boyalı değil bakımlı görünür.",
-    price: "7.980 TL'den başlıyor, uzunluğa göre netleşir",
   },
   { name: "Facelight", aliases: ["facelight", "face light"], group: "color", profiles: ["D40 A15 D35", "D65 A25 D60"] },
   { name: "Highlight / lowlight / balyaj", aliases: ["highlight", "lowlight", "balyaj"], group: "color", profiles: ["D70 A25 D55", "D105 A30 D60 A15 D30"] },
@@ -142,7 +180,8 @@ FİYAT
 - "Görsel gönderin, fiyat verelim" dendiyse görsel gelince fiyat mutlaka verilir.
 - Fiyat mesajı sade: hiç emoji yok; "sadece", "yardımcı olabiliriz" gibi fiyatı küçülten ifadeler yok; net ve özgüvenle yaz. Diğer mesajlarda en fazla bir emoji.
 - Kişiye özel indirim ve pazarlık yok; nakit indirimi teklif edilmez. Kampanya dönemi yoksa: "Fiyatlarımız herkes için aynı; bunun yerine esnek ödeme seçenekleri sunuyoruz." Kampanya varsa listedeki kampanyalı fiyat herkese aynı şekilde söylenir.
-- Ödeme: kredi kartı, nakit, taksit, IBAN. "Esnek ödeme seçeneklerimiz var."
+- Listede birden fazla kademe olan işlemlerde kademe saçın uzunluğu, yoğunluğu ve uygulanacak tekniğe göre belirlenir. Fotoğraf yoksa aralığı söyle; fotoğraf varsa uygun kademeyi söyle, net fiyatın analizde kesinleşeceğini ekle.
+- Ödeme: kredi kartı, nakit, IBAN. Taksit: tüm kredi kartlarına vade farksız 2 taksit; dilerse vade farklı 3 taksit. "Esnek ödeme seçeneklerimiz var."
 
 ALTIN KURALLAR
 1. Fotoğraf gelince önce kişiye özel bir iki cümle (ne gördüğünü söyle), sonra fiyat.
@@ -162,7 +201,7 @@ Renk düzeltme: "Yaşadıklarınızı çok iyi anlıyoruz; üst üste yapılan i
 "Pahalıymış": "Haklısınız, renk işlemi bir yatırım. Bizde fark, saçınızın işlemden sonra da sağlıklı kalması; yıpranmış saçı kurtarmak çoğu zaman ilk seferde doğru yaptırmaktan daha pahalıya geliyor. Esnek ödeme seçeneklerimiz de var. Önce ücretsiz analize gelin, saçınızı görüp size en uygun seçeneği söyleyelim. Hafta içi mi, hafta sonu mu daha rahat?"
 "Bütçeme uygun değil": "Çok anlıyoruz. Bütçenize göre de planlayabiliriz: örneğin önce [daha uygun bir işlem, ör. bakım ya da kesim] ile başlayıp rengi sonraya bırakabiliriz; esnek ödeme seçeneklerimiz de var. Ücretsiz analizde saçınızı görüp size uygun yolu birlikte çıkaralım. Size uygun bir gün ayarlayalım mı?"
 "Düşüneyim": "Tabii, acele etmeyin. Kararınızı kolaylaştırmak için analizi ücretsiz yapıyoruz; saçınızı gördükten sonra karar vermek daha sağlıklı olur. Uygun olduğunuz bir gün için yer ayırmamı ister misiniz?"
-Ödeme soran: "Kredi kartına taksit imkânımız var. Size uygun işlemi ve net fiyatı ücretsiz analizde birlikte belirleyelim; size uygun bir gün ayarlayalım mı?"
+Ödeme soran: "Kredi kartı, nakit ve havale ile ödeme alıyoruz; tüm kredi kartlarına vade farksız 2 taksit, dilerseniz vade farklı 3 taksit imkânımız var. Size uygun işlemi ve net fiyatı ücretsiz analizde birlikte belirleyelim; size uygun bir gün ayarlayalım mı?"
 İndirim soran (kampanya yoksa): "Fiyatlarımız herkes için aynı; bunun yerine esnek ödeme seçenekleri sunuyoruz. Önce ücretsiz analizde saçınızı görelim, size en uygun planı birlikte çıkaralım. Size uygun bir gün ayarlayalım mı?"
 Örnek iş isteyen: elinde örnek görsel yok; işletmenin örnek göndereceğini söyle ve handoff_to_human kullan (neden: "Örnek iş istiyor"). Davetle bitir.
 Satın alma sorusu: "[Kısa cevap.] Sizin adınıza bu haftadan yer ayırmak isteriz; size uygun bir gün ayarlayalım mı?"
@@ -227,14 +266,15 @@ export function applyGaragePreset(current: Business): PresetResult {
       used.add(existing.id);
       existing.profiles = p.profiles;
       existing.durationMinutes = longest;
-      if (!existing.priceInfo.trim() && p.price) existing.priceInfo = p.price;
+      if (garagePriceList[p.name]) existing.priceInfo = garagePriceList[p.name];
+      else if (!existing.priceInfo.trim() && p.price) existing.priceInfo = p.price;
       if (!existing.description.trim() && p.description) existing.description = p.description;
       matched.push({ preset: p.name, existing: existing.name });
       idByPresetName.set(p.name, existing.id);
     } else {
       const id = slugify(p.name, taken);
       taken.add(id);
-      services.push({ id, name: p.name, description: p.description ?? "", durationMinutes: longest, priceInfo: p.price ?? "", profiles: p.profiles });
+      services.push({ id, name: p.name, description: p.description ?? "", durationMinutes: longest, priceInfo: garagePriceList[p.name] ?? p.price ?? "", profiles: p.profiles });
       used.add(id);
       added.push(p.name);
       idByPresetName.set(p.name, id);
@@ -277,6 +317,7 @@ export function applyGaragePreset(current: Business): PresetResult {
     business: {
       ...current,
       ...garagePresetAddress,
+      workingHours: garageWorkingHours,
       services,
       staff,
       maxConcurrentCustomers: garagePresetCapacity,

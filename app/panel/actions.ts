@@ -134,7 +134,8 @@ export async function importArchiveAction(formData: FormData) {
 }
 
 // Garage Ankara'nın süre tablosunu, uzmanlarını ve konuşma kurallarını mevcut kayda işler
-// (lib/businesses/garage-ankara-preset.ts). Fiyatlar ve var olan hizmetler korunur.
+// (lib/businesses/garage-ankara-preset.ts). Var olan hizmetler korunur; sitedeki listede olan
+// hizmetlerin fiyatı oradan yazılır.
 export async function applyGaragePresetAction(formData: FormData) {
   const businessId = z.literal("garage-ankara").parse(formData.get("businessId"));
   await assertBusinessAccess(businessId);
@@ -147,7 +148,7 @@ export async function applyGaragePresetAction(formData: FormData) {
   if (!result.ok) redirect(`${back}&hazir=${encodeURIComponent(`Uygulanamadı: ${result.errors.join("; ")}`)}`);
   await store.saveBusinessSettings(result.business);
   revalidatePath("/panel", "layout");
-  redirect(`${back}&hazir=${encodeURIComponent(`Hazır ayar uygulandı: ${matched.length} hizmet eşleşti, ${added.length} hizmet eklendi; uzmanlar, kapasite ve konuşma kuralları güncellendi.`)}`);
+  redirect(`${back}&hazir=${encodeURIComponent(`Hazır ayar uygulandı: ${matched.length} hizmet eşleşti, ${added.length} hizmet eklendi; fiyatlar, çalışma saatleri, uzmanlar, kapasite ve konuşma kuralları güncellendi.`)}`);
 }
 
 // Web sayfasından (işletmenin sitesi, fiyat sayfası) hizmet ve fiyatları çeker. Fotoğraf

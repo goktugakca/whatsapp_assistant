@@ -3,7 +3,7 @@ import { freeSlots } from "@/lib/availability";
 import type { Business } from "@/lib/business";
 import { validateBusiness } from "@/lib/business-schema";
 import { garageAnkara } from "@/lib/businesses/garage-ankara";
-import { applyGaragePreset, garagePlaybook } from "@/lib/businesses/garage-ankara-preset";
+import { applyGaragePreset, garagePlaybook, garagePresetServices, garagePriceList } from "@/lib/businesses/garage-ankara-preset";
 import { buildSystemPrompt } from "@/lib/agent/prompt";
 
 const imported: Business = {
@@ -21,9 +21,11 @@ const imported: Business = {
 describe("Garage hazır ayarı", () => {
   const { business, matched, added, untouched } = applyGaragePreset(imported);
 
-  it("var olan hizmetleri adıyla eşleştirir, kimliği ve fiyatı korur, şablonu ekler", () => {
+  it("var olan hizmetleri adıyla eşleştirir, kimliği korur, şablonu ekler; fiyatı sitedeki listeden yazar", () => {
     const dip = business.services.find((s) => s.id === "dip-boya")!;
-    expect(dip).toMatchObject({ name: "Dip Boya", priceInfo: "3.500 TL", profiles: ["D30 A30 D30"], durationMinutes: 90 });
+    expect(dip).toMatchObject({ name: "Dip Boya", profiles: ["D30 A30 D30"], durationMinutes: 90 });
+    expect(dip.priceInfo).toContain("5.000 / 7.000 TL"); // eski 3.500 TL'nin yerine site fiyatı
+    expect(business.services.find((s) => s.id === "keratin")!.priceInfo).toContain("7.500 / 8.500 / 9.500 TL");
     const ombre = business.services.find((s) => s.id === "ombre")!;
     expect(ombre.priceInfo).toBe("18.940 TL'den başlıyor, saç yapısına göre netleşir"); // fiyat boştu
     expect(ombre.description).toBe("Uzun saç"); // dolu açıklama korunur
@@ -68,6 +70,18 @@ describe("Garage hazır ayarı", () => {
     expect(again.business.services.map((s) => s.id)).toEqual(business.services.map((s) => s.id));
     expect(again.business.staff.map((s) => s.id)).toEqual(business.staff.map((s) => s.id));
     expect(again.added).toEqual([]);
+  });
+
+  it("fiyat listesindeki her ad hazır ayarda bir hizmete karşılık gelir", () => {
+    const names = garagePresetServices.map((p) => p.name);
+    for (const name of Object.keys(garagePriceList)) expect(names).toContain(name);
+  });
+
+  it("her gün 08:00–19:00 açık; taksit bilgisi kurallarda", () => {
+    expect(business.workingHours).toHaveLength(7);
+    expect(business.workingHours.every((h) => h.open === "08:00" && h.close === "19:00")).toBe(true);
+    expect(garagePlaybook).toContain("vade farksız 2 taksit");
+    expect(garagePlaybook).toContain("vade farklı 3 taksit");
   });
 
   it("satış kuralları metni sınır içinde", () => {

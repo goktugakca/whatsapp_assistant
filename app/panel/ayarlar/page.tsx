@@ -63,7 +63,7 @@ export default async function SettingsPage(props: PageProps<"/panel/ayarlar">) {
           <form action={applyGaragePresetAction} className="mt-3">
             <input type="hidden" name="businessId" value={business.id} />
             <ConfirmButton
-              message="Garage hazır ayarı uygulansın mı? Süre şablonları, uzmanlar, adres, kapasite ve konuşma kuralları güncellenir; fiyatlar korunur."
+              message="Garage hazır ayarı uygulansın mı? Süre şablonları, uzmanlar, adres, çalışma saatleri, kapasite ve konuşma kuralları güncellenir; sitedeki fiyat listesinde olan hizmetlerin fiyatı oradan yazılır, diğer fiyatlar korunur."
               className="btn btn-sm"
             >
               Hazır ayarı uygula
