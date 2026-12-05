@@ -84,6 +84,11 @@ describe("Garage hazır ayarı", () => {
     expect(garagePlaybook).toContain("vade farklı 3 taksit");
   });
 
+  it("ilk mesaj KVKK metni salonun aydınlatma metnine bağlanır ve sınır içinde", () => {
+    expect(business.welcomeNotice).toContain("garagehairankara.com/kisisel-verilerin-korunmasi.html");
+    expect(business.welcomeNotice!.length).toBeLessThanOrEqual(1000);
+  });
+
   it("satış kuralları metni sınır içinde", () => {
     expect(garagePlaybook.length).toBeLessThanOrEqual(12000);
   });

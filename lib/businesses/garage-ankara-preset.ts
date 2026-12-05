@@ -167,6 +167,9 @@ export const garagePresetStaff: { name: string; groups?: Group[]; services?: str
 
 export const garagePresetAddress = { address: "Prof. Dr. Ahmet Taner Kışlalı Mah. 2818. Cd. No:75, Çankaya", city: "Ankara" };
 export const garagePresetCapacity = 8;
+// İlk mesajda gönderilen KVKK bilgilendirmesi; ayrıntı salonun sitesindeki aydınlatma metninde.
+export const garageWelcomeNotice =
+  "Merhaba, Garage Hair Repair Studio Ankara'ya hoş geldiniz. Mesajlarınızı yapay zekâ destekli randevu asistanımız yanıtlıyor; gerektiğinde ekibimiz konuşmayı devralır. Paylaştığınız ad, telefon, mesaj ve fotoğraflar 6698 sayılı KVKK kapsamında randevu ve hizmet sunumu amacıyla işlenir; mesajlaşma ve yazılım altyapısı nedeniyle yurt dışındaki hizmet sağlayıcılara aktarılabilir. Aydınlatma metni: https://garagehairankara.com/kisisel-verilerin-korunmasi.html";
 export const garageFollowUp =
   "{isim} merhaba, dün konuşmuştuk. Saçınız için en doğru planı yüz yüze 15 dakikada netleştirebiliriz; size uygun bir gün ayarlayalım mı?";
 
@@ -323,6 +326,7 @@ export function applyGaragePreset(current: Business): PresetResult {
       maxConcurrentCustomers: garagePresetCapacity,
       playbook: garagePlaybook,
       followUpMessage: garageFollowUp,
+      welcomeNotice: garageWelcomeNotice,
     },
     matched,
     added,
