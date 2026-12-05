@@ -27,6 +27,13 @@ const fontChecks = (F: Fonts) => [
   `600 40px ${F.caveat}`,
 ];
 
+// Telefonda hafif 3D; belleği ya da işlemcisi zayıf cihazda düz sayfa. Safari belleği
+// bildirmez, o yüzden bilinmiyorsa yeterli sayılır.
+function weakDevice() {
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  return (nav.deviceMemory !== undefined && nav.deviceMemory < 4) || (navigator.hardwareConcurrency || 4) < 4;
+}
+
 function hasWebGL() {
   try {
     const c = document.createElement("canvas");
@@ -38,6 +45,8 @@ function hasWebGL() {
 
 export function Pasaj({ fonts, fontVars, businessTypes }: { fonts: Fonts; fontVars: string; businessTypes: string[] }) {
   const [mode, setMode] = useState<Mode>("pending");
+  const [lite, setLite] = useState(false);
+  const progressBar = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const hero = useRef<HTMLElement>(null);
@@ -54,9 +63,10 @@ export function Pasaj({ fonts, fontVars, businessTypes }: { fonts: Fonts; fontVa
   useEffect(() => {
     let cancelled = false;
     let stop: (() => void) | undefined;
-    const narrow = window.matchMedia("(max-width: 720px)").matches;
+    const narrow = window.matchMedia("(max-width: 820px)").matches;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (narrow || still || !hasWebGL()) {
+    const liteMode = narrow || window.matchMedia("(pointer: coarse)").matches;
+    if (still || !hasWebGL() || (liteMode && weakDevice())) {
       Promise.resolve().then(() => {
         if (!cancelled) setMode("flat");
       });
@@ -83,9 +93,12 @@ export function Pasaj({ fonts, fontVars, businessTypes }: { fonts: Fonts; fontVa
             chat: chat.current!,
             finale: finale.current!,
             rail: rail.current!,
+            progressBar: progressBar.current!,
           },
           fonts,
+          { lite: liteMode },
         );
+        setLite(liteMode);
         setMode("scene");
       })
       .catch((e) => {
@@ -110,13 +123,8 @@ export function Pasaj({ fonts, fontVars, businessTypes }: { fonts: Fonts; fontVa
     </>
   );
 
-  const finaleBody = (
+  const plansBlock = (
     <>
-      <h2>Sıradaki dükkân sizinki.</h2>
-      <p>
-        Tanışmaya gelir, fotoğraf çeker, sizi dinleriz. İki taslak gösteririz, birini seçersiniz. Site ve asistan aynı gün
-        açılır.
-      </p>
       <div className="pj-plans">
         {plans.map((p) => (
           <div key={p.name} className={p.main ? "pj-plan pj-plan-main" : "pj-plan"}>
@@ -131,12 +139,24 @@ export function Pasaj({ fonts, fontVars, businessTypes }: { fonts: Fonts; fontVa
         ))}
       </div>
       <span className="pj-note">Fiyatlara KDV dahil değildir. 14 gün ücretsiz deneyin; yıllık ödemede 2 ay bizden.</span>
+    </>
+  );
+
+  const finaleBody = (
+    <>
+      <h2>Sıradaki dükkân sizinki.</h2>
+      <p>
+        Tanışmaya gelir, fotoğraf çeker, sizi dinleriz. İki taslak gösteririz, birini seçersiniz. Site ve asistan aynı gün
+        açılır.
+      </p>
+      {/* Telefonda paketler finalin üstüne sığmaz; aşağıda ayrı bölümde durur. */}
+      {!lite && plansBlock}
       <div className="pj-actions">
         <Link className="pj-cta" href="/demo">
           Asistanla yazışın
         </Link>
-        <a className="pj-cta-line" href="#pilot">
-          Bize ulaşın
+        <a className="pj-cta-line" href={lite ? "#paketler" : "#pilot"}>
+          {lite ? "Paketler" : "Bize ulaşın"}
         </a>
       </div>
       <span className="pj-note">Pasajdaki işletmeler örnektir.</span>
@@ -144,7 +164,7 @@ export function Pasaj({ fonts, fontVars, businessTypes }: { fonts: Fonts; fontVa
   );
 
   return (
-    <div className={`pj ${fontVars}`} data-mode={mode}>
+    <div className={`pj ${fontVars}`} data-mode={mode} data-lite={lite ? "" : undefined}>
       <header className="pj-top">
         <Link className="pj-mark" href="/">
           karşıla
@@ -177,7 +197,16 @@ export function Pasaj({ fonts, fontVars, businessTypes }: { fonts: Fonts; fontVa
             {finaleBody}
           </section>
           <nav ref={rail} className="pj-rail" aria-label="Pasajda git" />
+          <div className="pj-progress" aria-hidden="true">
+            <div ref={progressBar} />
+          </div>
           <div ref={track} className="pj-track" />
+          {lite && (
+            <section id="paketler" className="pj-plans-sec">
+              <h2>Paketler</h2>
+              {plansBlock}
+            </section>
+          )}
         </>
       )}
 

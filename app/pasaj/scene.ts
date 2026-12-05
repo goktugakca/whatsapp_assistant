@@ -35,15 +35,21 @@ export interface PasajElements {
   chat: HTMLElement;
   finale: HTMLElement;
   rail: HTMLElement;
+  progressBar: HTMLElement;
+}
+
+// lite: telefon sürümü. Zemin yansıması, parlama ve çoğu ışık kapalı; kamera dik ekrana göre.
+export interface PasajOptions {
+  lite: boolean;
 }
 
 // Kaydırma çizelgesi: girişte kepenk açılır, sonra her dükkâna SEG kadar yer düşer.
 const HERO = 0.13;
 const SEG = 0.19;
 
-export function startPasaj(el: PasajElements, F: Fonts): () => void {
-  const renderer = new THREE.WebGLRenderer({ canvas: el.canvas, antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+export function startPasaj(el: PasajElements, F: Fonts, { lite }: PasajOptions): () => void {
+  const renderer = new THREE.WebGLRenderer({ canvas: el.canvas, antialias: !lite, powerPreference: lite ? "default" : "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, lite ? 1.6 : 1.5));
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -59,7 +65,7 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
   const tex = (c: HTMLCanvasElement, rep?: [number, number]) => {
     const t = new THREE.CanvasTexture(c);
     t.encoding = THREE.sRGBEncoding;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.anisotropy = Math.min(lite ? 4 : 16, renderer.capabilities.getMaxAnisotropy());
     if (rep) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(rep[0], rep[1]);
@@ -91,19 +97,24 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
   const glassMat = (opacity: number) =>
     new THREE.MeshStandardMaterial({ color: "#FFFFFF", metalness: 1, roughness: 0.04, transparent: true, opacity, envMap: env, envMapIntensity: 1.2, depthWrite: false });
 
-  /* Zemin: gerçek yansıma üstünde yarı saydam mozaik. */
-  const reflector = new Reflector(new THREE.PlaneGeometry(2 * W, 50), {
-    textureWidth: window.innerWidth * 0.6,
-    textureHeight: window.innerHeight * 0.6,
-    color: 0x8a8a8a,
-    clipBias: 0.003,
-  });
-  reflector.rotation.x = -Math.PI / 2;
-  reflector.position.set(0, FLOOR - 0.004, -14);
-  scene.add(reflector);
+  /* Zemin: masaüstünde gerçek yansıma üstünde yarı saydam mozaik; telefonda yalnız parlak mozaik. */
+  let reflector: Reflector | null = null;
+  if (!lite) {
+    reflector = new Reflector(new THREE.PlaneGeometry(2 * W, 50), {
+      textureWidth: window.innerWidth * 0.6,
+      textureHeight: window.innerHeight * 0.6,
+      color: 0x8a8a8a,
+      clipBias: 0.003,
+    });
+    reflector.rotation.x = -Math.PI / 2;
+    reflector.position.set(0, FLOOR - 0.004, -14);
+    scene.add(reflector);
+  }
   const terr = new THREE.Mesh(
     new THREE.PlaneGeometry(2 * W, 50),
-    new THREE.MeshStandardMaterial({ map: tex(drawTerrazzo(), [7, 48]), roughness: 0.4, metalness: 0.1, transparent: true, opacity: 0.86, envMap: env, envMapIntensity: 0.2, color: "#8C857C" }),
+    lite
+      ? new THREE.MeshStandardMaterial({ map: tex(drawTerrazzo(), [7, 48]), roughness: 0.28, metalness: 0.2, envMap: env, envMapIntensity: 0.35, color: "#6E6962" })
+      : new THREE.MeshStandardMaterial({ map: tex(drawTerrazzo(), [7, 48]), roughness: 0.4, metalness: 0.1, transparent: true, opacity: 0.86, envMap: env, envMapIntensity: 0.2, color: "#8C857C" }),
   );
   terr.rotation.x = -Math.PI / 2;
   terr.position.set(0, FLOOR, -14);
@@ -139,9 +150,12 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
     shade.position.set(0, CEIL - 0.74, z);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), bulbMat);
     bulb.position.set(0, CEIL - 0.82, z);
-    const pl = new THREE.PointLight("#FFC98A", 1.4, 7, 2);
-    pl.position.set(0, CEIL - 0.9, z);
-    scene.add(cord, shade, bulb, pl);
+    scene.add(cord, shade, bulb);
+    if (!lite) {
+      const pl = new THREE.PointLight("#FFC98A", 1.4, 7, 2);
+      pl.position.set(0, CEIL - 0.9, z);
+      scene.add(pl);
+    }
   }
 
   /* Dükkân yuvası: yerel koordinatta önü +z, iç kısım -z. */
@@ -230,11 +244,15 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
     glass.position.set(0, OC, 0.01);
     const open = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.235), glow(tex(drawOpen(F)), 1.6));
     open.position.set(OW / 2 - 0.52, OC + 0.45, -0.04);
-    const inner = new THREE.PointLight(s.glow, 2.6, 5, 2);
-    inner.position.set(0, OT - 0.3, -0.9);
-    const spill = new THREE.PointLight(s.glow, 2.2, 7, 2);
-    spill.position.set(0, FLOOR + 0.5, 1.2);
-    grp.add(bezel, screen, counter, top, strip, glass, open, inner, spill);
+    // Telefonda tek ışık: iç mekânı da önündeki zemini de aydınlatsın diye camın hemen önünde.
+    const inner = new THREE.PointLight(s.glow, lite ? 3.2 : 2.6, lite ? 8 : 5, 2);
+    inner.position.set(0, lite ? OC : OT - 0.3, lite ? 0.4 : -0.9);
+    grp.add(bezel, screen, counter, top, strip, glass, open, inner);
+    if (!lite) {
+      const spill = new THREE.PointLight(s.glow, 2.2, 7, 2);
+      spill.position.set(0, FLOOR + 0.5, 1.2);
+      grp.add(spill);
+    }
     placeSlot(grp, s.side, z);
     return z;
   });
@@ -320,7 +338,7 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
   scene.add(lamp, post);
 
   /* Havada süzülen toz. */
-  const dustN = 700;
+  const dustN = lite ? 220 : 700;
   const dpos = new Float32Array(dustN * 3);
   const rnd = (() => {
     let s = 3;
@@ -336,10 +354,11 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
   scene.add(new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: "#FFE6C4", size: 0.018, transparent: true, opacity: 0.55, depthWrite: false })));
 
   /* Son işlem: parlama, vinyet, ince gren. */
+  // Telefonda son işlem yok: doğrudan çizilir, vinyet CSS ile verilir.
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.6, 0.5, 0.86);
-  composer.addPass(bloom);
+  if (!lite) composer.addPass(bloom);
   const finish = new ShaderPass({
     uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
@@ -351,18 +370,28 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
 
   /* Kamera durakları. */
   type V3 = [number, number, number];
-  const stops: { p: number; pos: V3; look: V3 }[] = [
-    { p: 0, pos: [0, 0.2, 12.5], look: [0, 1.55, 0] },
-    { p: 0.05, pos: [0, 0.2, 9.0], look: [0, 1.0, 0] },
-    { p: HERO, pos: [0, 0.15, 3.0], look: [0, 0.2, -10] },
-  ];
-  shopZ.forEach((z, i) => {
-    const a = HERO + i * SEG;
-    const sd = shops[i].side;
-    const stop = { pos: [-sd * 0.9, 0.1, z + 3.3] as V3, look: [sd * W, 0.05, z - 0.15] as V3 };
-    stops.push({ p: a + 0.07, ...stop }, { p: a + SEG - 0.015, ...stop });
-  });
-  stops.push({ p: 1, pos: [0, 0.2, ZEND + 6.2], look: [0, 0.15, ZEND] });
+  // Dik ekranda kamera karşı duvara yaslanıp vitrine daha yakından bakar; vitrin ekranın
+  // üst yarısında kalsın diye bakış noktası aşağıda (alt yarıda sohbet kartı var).
+  const portrait = () => window.innerWidth < window.innerHeight;
+  let stops: { p: number; pos: V3; look: V3 }[] = [];
+  function buildStops() {
+    const tall = portrait();
+    stops = [
+      { p: 0, pos: [0, 0.2, 12.5], look: [0, 1.55, 0] },
+      { p: 0.05, pos: [0, 0.2, 9.0], look: [0, 1.0, 0] },
+      { p: HERO, pos: [0, 0.15, 3.0], look: [0, 0.2, -10] },
+    ];
+    shopZ.forEach((z, i) => {
+      const a = HERO + i * SEG;
+      const sd = shops[i].side;
+      const stop = tall
+        ? { pos: [-sd * 1.9, 0.35, z + 2.2] as V3, look: [sd * W, -0.75, z - 0.35] as V3 }
+        : { pos: [-sd * 0.9, 0.1, z + 3.3] as V3, look: [sd * W, 0.05, z - 0.15] as V3 };
+      stops.push({ p: a + 0.07, ...stop }, { p: a + SEG - 0.015, ...stop });
+    });
+    stops.push({ p: 1, pos: [0, 0.2, tall ? ZEND + 7.5 : ZEND + 6.2], look: [0, tall ? 0.6 : 0.15, ZEND] });
+  }
+  buildStops();
   const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const lerp3 = (a: V3, b: V3, t: number) => a.map((v, k) => v + (b[k] - v) * t) as V3;
   function target(p: number) {
@@ -392,9 +421,10 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
     el.labelPlace.textContent = s.place;
     el.labelClock.textContent = s.clock;
     parts = buildChat(el.chat, s, false);
-    const onLeft = s.side > 0; // dükkân sağ duvardaysa yazılar solda dursun
-    el.stage.style.left = onLeft ? "max(24px, env(safe-area-inset-left, 0px))" : "auto";
-    el.stage.style.right = onLeft ? "auto" : "max(150px, env(safe-area-inset-right, 0px))";
+    // Yan yana ekranda yazılar dükkânın karşı tarafında durur; dik ekranda CSS altta ortalar.
+    const onLeft = s.side > 0;
+    el.stage.style.left = portrait() ? "" : onLeft ? "max(24px, env(safe-area-inset-left, 0px))" : "auto";
+    el.stage.style.right = portrait() ? "" : onLeft ? "auto" : "max(150px, env(safe-area-inset-right, 0px))";
   }
   const marks = [{ t: "Giriş", p: 0 }, ...shops.map((s, i) => ({ t: s.sector, p: HERO + i * SEG + 0.12 })), { t: "Siz", p: 0.99 }];
   const buttons = marks.map((m) => {
@@ -432,6 +462,7 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
       m2.classList.toggle("off", local < 0.62);
       bk.style.opacity = local >= 0.78 ? "1" : "0";
     }
+    el.progressBar.style.transform = `scaleX(${p})`;
     let active = 0;
     marks.forEach((m, k) => {
       if (p >= m.p - 0.06) active = k;
@@ -439,17 +470,21 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
     buttons.forEach((b, k) => b.setAttribute("aria-current", k === active ? "true" : "false"));
   }
 
+  let wasPortrait = portrait();
   function size() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     renderer.setSize(w, h, false);
-    composer.setSize(w, h);
-    bloom.setSize(w, h);
+    if (!lite) composer.setSize(w, h);
     camera.aspect = w / h;
     camera.fov = w < h ? 68 : 50;
     camera.updateProjectionMatrix();
     const pr = renderer.getPixelRatio();
-    reflector.getRenderTarget().setSize(w * 0.6 * pr, h * 0.6 * pr);
+    reflector?.getRenderTarget().setSize(w * 0.6 * pr, h * 0.6 * pr);
+    if (portrait() !== wasPortrait) {
+      wasPortrait = portrait();
+      buildStops();
+    }
   }
   window.addEventListener("resize", size);
   size();
@@ -497,7 +532,8 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
     posAttr.needsUpdate = true;
     finish.uniforms.time.value = time % 10;
     overlays(p);
-    composer.render();
+    if (lite) renderer.render(scene, camera);
+    else composer.render();
   }
   raf = requestAnimationFrame(frame);
 
@@ -509,7 +545,7 @@ export function startPasaj(el: PasajElements, F: Fonts): () => void {
     textures.forEach((t) => t.dispose());
     env.dispose();
     pmrem.dispose();
-    reflector.dispose();
+    reflector?.dispose();
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       mesh.geometry?.dispose();

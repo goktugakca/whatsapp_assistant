@@ -644,3 +644,111 @@ body:has(.pj) {
     animation: none;
   }
 }
+
+/* Telefon sürümü (hafif 3D): yan menü yerine üstte ince ilerleme çubuğu, yazılar altta tam genişlik. */
+.pj-progress {
+  position: fixed;
+  z-index: 9;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: rgba(243, 235, 214, 0.1);
+}
+.pj-progress div {
+  height: 100%;
+  background: var(--karsila);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+.pj:not([data-lite]) .pj-progress,
+.pj[data-lite] .pj-rail {
+  display: none;
+}
+.pj[data-lite]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, transparent 45%, rgba(0, 0, 0, 0.6) 100%);
+}
+.pj[data-lite] .pj-stage {
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  width: auto;
+  max-width: 460px;
+  margin: 0 auto;
+  gap: 10px;
+}
+.pj[data-lite] .pj-label strong {
+  font-size: 26px;
+}
+.pj[data-lite] .pj-label em {
+  display: none;
+}
+.pj[data-lite] .pj-chat {
+  padding: 12px;
+  gap: 8px;
+  border-radius: 18px;
+}
+.pj[data-lite] .pj-chat-head {
+  padding-bottom: 8px;
+}
+.pj[data-lite] .pj-chat-head i {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+}
+.pj[data-lite] .pj-msg {
+  font-size: 13.5px;
+  padding: 8px 10px;
+}
+.pj[data-lite] .pj-booked {
+  font-size: 12.5px;
+  padding: 8px 10px;
+}
+.pj[data-lite] .pj-hero {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.pj[data-lite] .pj-hero p {
+  font-size: 15px;
+}
+.pj[data-lite] .pj-finale {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.pj[data-lite] .pj-finale h2 {
+  font-size: 44px;
+}
+.pj[data-lite] .pj-finale p {
+  font-size: 15px;
+}
+.pj-plans-sec {
+  position: relative;
+  z-index: 6;
+  background: var(--night);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-block: 64px 8px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.pj-plans-sec h2 {
+  margin: 0;
+  font-family: var(--pj-display), sans-serif;
+  font-weight: 800;
+  font-size: 40px;
+  letter-spacing: -0.035em;
+}
+.pj-plans-sec .pj-plans {
+  justify-content: flex-start;
+}
+.pj-plans-sec .pj-plan {
+  max-width: none;
+}
